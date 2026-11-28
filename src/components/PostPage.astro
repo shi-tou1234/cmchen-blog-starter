@@ -1,5 +1,4 @@
 ---
-import { blogCoverUrl} from '@utils/url-utils'
 import PostCard from '@components/PostCard.astro';
 import type { CollectionEntry } from 'astro:content';
 import { getPostCategories } from '@utils/blog-taxonomy';
@@ -15,28 +14,13 @@ const blogEntries = page.data as CollectionEntry<'blog'>[];
 const resolvedCovers = await Promise.all(
     blogEntries.map(async (entry) => {
         const categories = getPostCategories(entry, currentLang);
-        const userImage = blogCoverUrl(entry.data.image, entry.id);
-        return resolveCoverImage(entry.id, userImage, entry.data.title, categories);
+        return resolveCoverImage(entry, categories);
     }),
 );
 
 ---
 
 <section data-post-list class="post-list-shell relative">
-    <div data-post-list-skeleton class="post-list-skeleton" aria-hidden="true">
-        {Array.from({ length: 3 }).map(() => (
-            <div class="post-list-skeleton__item">
-                <div class="post-list-skeleton__cover"></div>
-                <div class="post-list-skeleton__content">
-                    <div class="post-list-skeleton__line post-list-skeleton__line--short"></div>
-                    <div class="post-list-skeleton__line"></div>
-                    <div class="post-list-skeleton__line"></div>
-                    <div class="post-list-skeleton__line post-list-skeleton__line--mini"></div>
-                </div>
-            </div>
-        ))}
-    </div>
-
     <div data-post-list-content class="post-list-content">
         {
             blogEntries.map((entry, index) => {
@@ -69,61 +53,6 @@ const resolvedCovers = await Promise.all(
     </div>
 </section>
 
-<script is:inline>
-    function initPostListLoading() {
-        const shell = document.querySelector('[data-post-list]');
-        const skeleton = document.querySelector('[data-post-list-skeleton]');
-        const content = document.querySelector('[data-post-list-content]');
-        if (!(shell instanceof HTMLElement) || !(skeleton instanceof HTMLElement) || !(content instanceof HTMLElement)) return;
-
-        const oldTimer = window.__postListLoadingTimer;
-        if (typeof oldTimer === 'number') {
-            window.clearTimeout(oldTimer);
-        }
-
-        shell.classList.add('is-loading');
-        content.classList.remove('is-ready');
-
-        // 最小显示时间，避免快速加载时骨架屏闪烁
-        const MIN_DISPLAY = 180;
-        const MAX_WAIT = 800;
-        const startTime = performance.now();
-        let hideScheduled = false;
-
-        const scheduleHide = () => {
-            if (hideScheduled) return;
-            hideScheduled = true;
-            const elapsed = performance.now() - startTime;
-            const delay = Math.max(0, MIN_DISPLAY - elapsed);
-
-            window.__postListLoadingTimer = window.setTimeout(() => {
-                shell.classList.remove('is-loading');
-                content.classList.add('is-ready');
-            }, delay);
-        };
-
-        // 跟随实际渲染：页面已完成加载时，等一帧 paint 后隐藏
-        if (document.readyState === 'complete') {
-            requestAnimationFrame(() => requestAnimationFrame(scheduleHide));
-        } else {
-            window.addEventListener('load', () => {
-                requestAnimationFrame(() => requestAnimationFrame(scheduleHide));
-            }, { once: true });
-        }
-
-        // 兜底：内容初始化极慢时最多等 800ms
-        window.__postListLoadingTimer = window.setTimeout(() => {
-            shell.classList.remove('is-loading');
-            content.classList.add('is-ready');
-        }, MAX_WAIT);
-    }
-
-    // 卡片入场动画初始化已抽到 utils/reveal.ts，由 Layout 全局接管
-    initPostListLoading();
-    document.addEventListener('astro:page-load', initPostListLoading);
-    document.addEventListener('astro:after-swap', initPostListLoading);
-</script>
-
 <style is:global>
     .post-list-shell {
         position: relative;
@@ -134,134 +63,9 @@ const resolvedCovers = await Promise.all(
         .post-list-shell { --post-card-width: min(960px, 84vw); }
     }
 
+    /* 文章列表由 Astro 直出，首屏即可读；不再用骨架屏延迟内容 */
     .post-list-content {
-        opacity: 0;
-        transform: translateY(10px);
-        transition: opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1), transform 0.52s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .post-list-content.is-ready {
-        opacity: 1;
-        transform: translateY(0);
-    }
-
-    .post-list-skeleton {
-        position: absolute;
-        inset: 0;
-        display: grid;
-        gap: 1.1rem;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .post-list-shell.is-loading .post-list-skeleton {
         opacity: 1;
     }
 
-    .post-list-shell.is-loading .post-list-content {
-        opacity: 0;
-    }
-
-    .post-list-skeleton__item {
-        position: relative;
-        isolation: isolate;
-        min-height: 286px;
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-card-lg);
-        overflow: hidden;
-        background: var(--card-bg-color);
-        width: var(--post-card-width);
-        margin-inline: auto;
-    }
-
-    .post-list-skeleton__cover {
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: 56%;
-        z-index: -1;
-        background: linear-gradient(100deg, color-mix(in srgb, var(--hover-bg-color) 76%, transparent), color-mix(in srgb, var(--bg-color) 86%, transparent), color-mix(in srgb, var(--hover-bg-color) 76%, transparent));
-        background-size: 220% 100%;
-        animation: post-list-skeleton-wave 1.5s linear infinite;
-    }
-
-    .post-list-skeleton__item:nth-child(even) .post-list-skeleton__cover {
-        right: auto;
-        left: 0;
-    }
-
-    .post-list-skeleton__content {
-        position: relative;
-        width: 62%;
-        min-height: 286px;
-        padding: 34px 40px;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: 12px;
-    }
-
-    .post-list-skeleton__item:nth-child(even) .post-list-skeleton__content {
-        margin-left: auto;
-    }
-
-    .post-list-skeleton__line {
-        height: 0.72rem;
-        border-radius: 999px;
-        background: linear-gradient(100deg, color-mix(in srgb, var(--hover-bg-color) 70%, transparent), color-mix(in srgb, var(--bg-color) 90%, transparent), color-mix(in srgb, var(--hover-bg-color) 70%, transparent));
-        background-size: 220% 100%;
-        animation: post-list-skeleton-wave 1.5s linear infinite;
-    }
-
-    .post-list-skeleton__line--short {
-        width: 36%;
-    }
-
-    .post-list-skeleton__line--mini {
-        width: 22%;
-    }
-
-    @keyframes post-list-skeleton-wave {
-        0% { background-position: 100% 0; }
-        100% { background-position: -100% 0; }
-    }
-
-    @media (max-width: 760px) {
-        .post-list-skeleton__item {
-            min-height: 0;
-            padding-top: 160px;
-        }
-
-        .post-list-skeleton__cover,
-        .post-list-skeleton__item:nth-child(even) .post-list-skeleton__cover {
-            width: 100%;
-            height: 220px;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: auto;
-        }
-
-        .post-list-skeleton__content,
-        .post-list-skeleton__item:nth-child(even) .post-list-skeleton__content {
-            width: 100%;
-            min-height: 0;
-            margin: 0;
-            padding: 14px 24px 26px;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .post-list-skeleton,
-        .post-list-content {
-            transition: none !important;
-        }
-
-        .post-list-skeleton__cover,
-        .post-list-skeleton__line {
-            animation: none !important;
-        }
-    }
 </style>

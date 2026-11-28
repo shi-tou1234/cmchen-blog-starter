@@ -3,6 +3,7 @@
 // 提供：密码验证、文件 CRUD、文章列表、友链/联系方式/关于 解析与构建
 // =====================================================================
 
+import JSON5 from 'json5';
 import { normalizeCategoryItems } from '@utils/blog-taxonomy';
 
 // ====== Types ======
@@ -169,18 +170,24 @@ export function decodeFileContent(raw: string): string {
 
 // ====== Content Parsers & Builders ======
 
-export function parseToolsLinksFromTs(content: string) {
-  const matched = content.match(
-    /const\s+toolsLinks:\s*ToolLink\[\]\s*=\s*(\[[\s\S]*?\])\s*\n\s*export\s+default\s+toolsLinks/,
+// 保留 GitHub 上的 TS 文件路径。设置内容只接受数据字面量。
+function parseSettingsLiteral(content: string, name: string, errorMessage: string): unknown {
+  const pattern = new RegExp(
+    String.raw`^const\s+${name}\s*(?::[^=\r\n]+)?\s*=\s*([\[{][\s\S]*[\]}])\s*;?\s*^export\s+default\s+${name}\b`,
+    'm',
   );
-  if (!matched?.[1]) throw new Error("无法解析工具链接文件");
-  const raw = matched[1];
+  const literal = content.match(pattern)?.[1];
+  if (!literal) throw new Error(errorMessage);
 
-  const normalized = raw
-    .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$-]*)(\s*:)/g, '$1"$2"$3')
-    .replace(/,\s*([}\]])/g, '$1');
+  try {
+    return JSON5.parse(literal);
+  } catch (error) {
+    throw new Error(errorMessage, { cause: error });
+  }
+}
 
-  return JSON.parse(normalized);
+export function parseToolsLinksFromTs(content: string) {
+  return parseSettingsLiteral(content, 'toolsLinks', '无法解析工具链接文件') as any[];
 }
 
 export function buildToolsLinksTs(toolsLinks: unknown[]): string {
@@ -188,14 +195,7 @@ export function buildToolsLinksTs(toolsLinks: unknown[]): string {
 }
 
 export function parseHeaderContactFromTs(content: string) {
-  const matched = content.match(
-    /const\s+headerContact:\s*HeaderContact\s*=\s*(\{[\s\S]*?\})\s*\n\s*export\s+default\s+headerContact/,
-  );
-  if (!matched?.[1]) throw new Error("无法解析联系方式文件");
-  const raw = matched[1]
-    .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$-]*)(\s*:)/g, '$1"$2"$3')
-    .replace(/,\s*([}\]])/g, '$1');
-  return JSON.parse(raw);
+  return parseSettingsLiteral(content, 'headerContact', '无法解析联系方式文件') as Parameters<typeof buildHeaderContactTs>[0];
 }
 
 export function buildHeaderContactTs(contact: {
@@ -206,31 +206,7 @@ export function buildHeaderContactTs(contact: {
 }
 
 export function parseBlogGuideContentFromTs(content: string) {
-  const marker = "const blogGuideContent";
-  const exportMarker = "export default blogGuideContent";
-  const start = content.indexOf(marker);
-  if (start < 0) throw new Error("无法解析博客介绍弹窗内容文件");
-
-  const eq = content.indexOf("=", start);
-  if (eq < 0) throw new Error("无法解析博客介绍弹窗内容文件");
-
-  const end = content.indexOf(exportMarker, eq);
-  if (end < 0) throw new Error("无法解析博客介绍弹窗内容文件");
-
-  const rawBlock = content.slice(eq + 1, end).trim().replace(/;\s*$/, "");
-
-  const normalized = rawBlock
-    .replace(/\n\s*\/\/.*$/gm, "")
-    // Quote unquoted object keys (e.g., title: -> "title":)
-    .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$-]*)(\s*:)/g, '$1"$2"$3')
-    // Remove trailing commas before } or ]
-    .replace(/,\s*([}\]])/g, "$1");
-
-  try {
-    return JSON.parse(normalized);
-  } catch {
-    throw new Error("无法解析博客介绍弹窗内容文件");
-  }
+  return parseSettingsLiteral(content, 'blogGuideContent', '无法解析博客介绍弹窗内容文件') as Parameters<typeof buildBlogGuideContentTs>[0];
 }
 
 export function buildBlogGuideContentTs(content: {
@@ -241,14 +217,7 @@ export function buildBlogGuideContentTs(content: {
 }
 
 export function parseSiteInfoFromTs(content: string) {
-  const matched = content.match(
-    /const\s+siteInfo:\s*SiteInfo\s*=\s*(\{[\s\S]*?\})\s*\n\s*export\s+default\s+siteInfo/,
-  );
-  if (!matched?.[1]) throw new Error("无法解析站点信息文件");
-  const raw = matched[1]
-    .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$-]*)(\s*:)/g, '$1"$2"$3')
-    .replace(/,\s*([}\]])/g, '$1');
-  return JSON.parse(raw);
+  return parseSettingsLiteral(content, 'siteInfo', '无法解析站点信息文件') as Parameters<typeof buildSiteInfoTs>[0];
 }
 
 export function buildSiteInfoTs(info: {
@@ -260,34 +229,17 @@ export function buildSiteInfoTs(info: {
 }
 
 export function parseHomeCoverSignaturesFromTs(content: string) {
-  const matched = content.match(
-    /homeCoverSignatures:\s*string\[\]\s*=\s*(\[[\s\S]*?\])\s*;\s*\n\s*export\s+default\s+homeCoverSignatures/,
-  );
-  if (!matched?.[1]) throw new Error("无法解析首页签名列表文件");
-  const raw = matched[1]
-    .replace(/,\s*([}\]])/g, "$1")
-    .replace(/'/g, '"');
-  const parsed = JSON.parse(raw);
-  if (!Array.isArray(parsed)) throw new Error("首页签名必须是数组");
-  return parsed.map((item) => String(item).trim()).filter(Boolean);
+  const signatures = parseSettingsLiteral(content, 'homeCoverSignatures', '无法解析首页签名列表文件');
+  if (!Array.isArray(signatures)) throw new Error('首页签名必须是数组');
+  return signatures.map((item) => String(item).trim()).filter(Boolean);
 }
 
 export function buildHomeCoverSignaturesTs(signatures: string[]): string {
-  const lines = signatures
-    .map((s) => `  '${String(s).replace(/'/g, "\\'")}'`)
-    .join(",\n");
-  return `// 首页 Cover 打字机签名列表\nconst homeCoverSignatures: string[] = [\n${lines},\n];\n\nexport default homeCoverSignatures;\n`;
+  return `// 首页 Cover 打字机签名列表\nconst homeCoverSignatures: string[] = ${JSON.stringify(signatures, null, 2)};\n\nexport default homeCoverSignatures;\n`;
 }
 
 export function parseAboutProfileFromTs(content: string) {
-  const matched = content.match(
-    /const\s+aboutProfile:\s*AboutProfile\s*=\s*(\{[\s\S]*?\})\s*\n\s*export\s+default\s+aboutProfile/,
-  );
-  if (!matched?.[1]) throw new Error("无法解析关于特质文件");
-  const raw = matched[1]
-    .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$-]*)(\s*:)/g, '$1"$2"$3')
-    .replace(/,\s*([}\]])/g, '$1');
-  return JSON.parse(raw);
+  return parseSettingsLiteral(content, 'aboutProfile', '无法解析关于特质文件') as Parameters<typeof buildAboutProfileTs>[0];
 }
 
 export function buildAboutProfileTs(profile: {
@@ -302,28 +254,7 @@ export function buildAboutProfileTs(profile: {
 }
 
 export function parseAboutPersonalFromTs(content: string) {
-  const marker = "const aboutPersonal";
-  const exportMarker = "export default aboutPersonal";
-  const start = content.indexOf(marker);
-  if (start < 0) throw new Error("无法解析关于页面扩展内容文件");
-
-  const eq = content.indexOf("=", start);
-  if (eq < 0) throw new Error("无法解析关于页面扩展内容文件");
-
-  const end = content.indexOf(exportMarker, eq);
-  if (end < 0) throw new Error("无法解析关于页面扩展内容文件");
-
-  const rawBlock = content.slice(eq + 1, end).trim().replace(/;\s*$/, "");
-  const normalized = rawBlock
-    .replace(/\n\s*\/\/.*$/gm, "")
-    .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$-]*)(\s*:)/g, '$1"$2"$3')
-    .replace(/,\s*([}\]])/g, "$1");
-
-  try {
-    return JSON.parse(normalized);
-  } catch {
-    throw new Error("无法解析关于页面扩展内容文件");
-  }
+  return parseSettingsLiteral(content, 'aboutPersonal', '无法解析关于页面扩展内容文件') as Parameters<typeof buildAboutPersonalTs>[0];
 }
 
 export function buildAboutPersonalTs(content: {

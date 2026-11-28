@@ -154,7 +154,6 @@ const navToolsLabel = '工具栏';
     return rawPath;
   }
 
-  const blogGuideSeenKey = "cmchen_blog_guide_seen_v1";
   const blogUpdateSeenVersionKey = "cmchen_blog_update_seen_version_v1";
   const guideHideDuration = 260;
   let guideHideTimer = null;
@@ -330,16 +329,12 @@ const navToolsLabel = '工具栏';
     openBtn.classList.remove("hidden");
     setGuideVisible(false);
 
-    const seen = safeStorageGet(blogGuideSeenKey) === "1";
-    setGuideVisible(!seen);
-
     if (!openBtn.dataset.bound) {
       openBtn.addEventListener("click", () => setGuideVisible(true));
       openBtn.dataset.bound = "1";
     }
 
     const closeGuide = () => {
-      safeStorageSet(blogGuideSeenKey, "1");
       setGuideVisible(false);
     };
 
@@ -586,8 +581,11 @@ function initMobileBottomNav() {
   const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
 
   links.forEach((link) => {
-    const href = link.getAttribute('href')?.replace(/\/+$/, '') || '';
-    const isActive = href === currentPath || (href !== '/' && currentPath.startsWith(href));
+    const linkHref = link.getAttribute('href');
+    if (!linkHref) return;
+    const href = linkHref.replace(/\/+$/, '') || '/';
+    const isActive = href === currentPath ||
+      (!link.hasAttribute('data-nav-home') && currentPath.startsWith(href + '/'));
     link.classList.toggle('is-active', isActive);
     if (isActive) {
       link.setAttribute('aria-current', 'page');
@@ -598,5 +596,4 @@ function initMobileBottomNav() {
 }
 
 document.addEventListener('astro:page-load', initMobileBottomNav);
-document.addEventListener('astro:after-swap', initMobileBottomNav);
 </script>

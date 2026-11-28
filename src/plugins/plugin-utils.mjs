@@ -65,14 +65,18 @@ export function generateCardFetcherScript({ cardUuid, url, onSuccessBody, errorT
         (function() {
             const fetchCardData = () => {
                 const card = document.getElementById('${cardUuid}-card');
-                if (!card || card.dataset.loaded === "true") return;
+                if (!card || card.dataset.loaded === "true" || card.dataset.loading === "true") return;
+                card.dataset.loading = "true";
 
                 const fetchOpts = { referrerPolicy: "no-referrer" };
                 if (typeof timeout === 'number' && timeout > 0) {
                     fetchOpts.signal = AbortSignal.timeout(timeout);
                 }
                 fetch('${url}', fetchOpts)
-                    .then(response => response.json())
+                    .then(response => {
+                        if (!response.ok) throw new Error("HTTP " + response.status);
+                        return response.json();
+                    })
                     .then(data => {
                         ${onSuccessBody}
                     })
@@ -80,7 +84,8 @@ export function generateCardFetcherScript({ cardUuid, url, onSuccessBody, errorT
                         const c = document.getElementById('${cardUuid}-card');
                         c?.classList.add("fetch-error");
                         console.warn("[${errorTag}] Error loading ${errorCtx}:", err);
-                    });
+                    })
+                    .finally(() => { delete card.dataset.loading; });
             };
 
             fetchCardData();

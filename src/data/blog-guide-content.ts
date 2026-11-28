@@ -12,7 +12,7 @@ export type BlogGuideContent = {
 const blogGuideContent: BlogGuideContent = {
   "zh-cn": {
     "title": "博客使用指南",
-    "subtitle": "首次访问自动弹出；你可以随时通过右上角问号按钮重新打开。",
+    "subtitle": "点击右上角的帮助按钮，随时查看博客使用指南。",
     "items": [
       "首页更新提示：发布新内容或更新旧文后，首页弹出一次性通知，可直达最新文章。",
       "全站搜索：快捷键 /或 Ctrl/Cmd + K唤起，支持标题与正文关键词检索，含搜索历史与推荐关键词。",
@@ -27,7 +27,7 @@ const blogGuideContent: BlogGuideContent = {
   },
   "en": {
     "title": "Blog User Guide",
-    "subtitle": "Shown automatically on first visit. Reopen anytime with the top-right help button.",
+    "subtitle": "Open the guide anytime with the help button in the top right.",
     "items": [
       "**Home Update Notification:** After publishing new content or updating an existing post, a one-time notification pops up on the homepage, providing a direct link to the latest article.",
       "**Global Search:** Press the `/` or `Ctrl/Cmd + K` shortcut to invoke the search panel. Supports keyword search across titles and body text, with search history and trending recommendations.",

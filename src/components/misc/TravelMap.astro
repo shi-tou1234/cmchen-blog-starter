@@ -51,7 +51,10 @@ const {
       </div>
 
       <div class="map-stage" data-role="map"></div>
-      <div class="map-error" data-role="map-error" hidden>地图数据加载失败，请检查网络后刷新</div>
+      <div class="map-error" data-role="map-error" hidden>
+        <span data-map-error-text>地图数据加载失败，页面其它内容不受影响。</span>
+        <button type="button" data-map-retry class="underline">重试加载</button>
+      </div>
       <div class="loading" data-role="loading">正在加载地图数据...</div>
 
       <div class="legend">
@@ -437,7 +440,6 @@ const {
 
 <script>
   // @ts-nocheck — 地图组件为回退后的原始宽松类型实现，待后续重新标注
-  import * as echarts from "echarts";
   import { externalUrlsConfig } from "../../config";
 
   (function setupTravelMap() {
@@ -491,7 +493,9 @@ const {
       ]),
     );
 
-    const globalGeoCache = window.__travelGeoCache || (window.__travelGeoCache = new Map());
+    const globalGeoCache = new Map();
+    const activeWrappers = new Map();
+    let echarts;
 
     function normalizeRegionName(name) {
       return String(name || "")
@@ -586,16 +590,6 @@ const {
         });
     }
 
-    async function ensureEchartsReady() {
-      if (!window.echarts) {
-        window.echarts = echarts;
-      }
-
-      if (!window.echarts) {
-        throw new Error("ECharts load failed");
-      }
-    }
-
     async function fetchGeoJson(adcode) {
       const code = String(adcode || "").trim();
       if (!code) {
@@ -608,7 +602,7 @@ const {
 
       const encodedCode = encodeURIComponent(code);
       const candidateUrls = [
-        `${LOCAL_PROVINCE_MAP_PREFIX}/${encodedCode}.json`,
+        ...(code === "100000" ? [] : [`${LOCAL_PROVINCE_MAP_PREFIX}/${encodedCode}.json`]),
         `${GEO_BASE}/${encodedCode}_full.json`,
         `${GEO_BASE}/${encodedCode}.json`,
         `${GEO_BASE_LEGACY}/${encodedCode}.json`,
@@ -673,8 +667,7 @@ const {
     }
 
     function bindWrapper(wrapper) {
-      if (!(wrapper instanceof HTMLElement) || wrapper.dataset.bound === "true") return;
-      wrapper.dataset.bound = "true";
+      if (!(wrapper instanceof HTMLElement) || activeWrappers.has(wrapper)) return;
 
       const editable = wrapper.dataset.editable === "true";
       const storageInputId = wrapper.dataset.storageInputId || "";
@@ -692,6 +685,8 @@ const {
       const notifier = createNotifier(wrapper.querySelector('[data-role="notification"]'));
 
       if (!(mapEl instanceof HTMLElement)) return;
+      const lifetime = new AbortController();
+      const { signal } = lifetime;
 
       const parsedInitial = parseStoredValue(wrapper.dataset.initial || "[]");
       let visitedMap = normalizeTravelItems(parsedInitial);
@@ -748,14 +743,17 @@ const {
 
       function setMapError(message = "") {
         if (!(mapErrorEl instanceof HTMLElement)) return;
+        const textEl = mapErrorEl.querySelector('[data-map-error-text]');
         if (!message) {
           mapErrorEl.hidden = true;
-          mapErrorEl.textContent = "";
           return;
         }
-        mapErrorEl.textContent = message;
+        if (textEl) textEl.textContent = message;
         mapErrorEl.hidden = false;
       }
+
+      const mapRetryBtn = mapErrorEl?.querySelector('[data-map-retry]');
+      mapRetryBtn?.addEventListener("click", initializeMap);
 
       function getStorageInput() {
         if (!storageInputId) return null;
@@ -903,29 +901,20 @@ const {
 
         setLoading(true);
         try {
-          let geoJson = null;
-          let countryMapName = "travel-map-china";
-
+          let geoJson;
+          const countryMapName = "travel-map-china";
           try {
-            geoJson = await fetchGeoJson("100000");
+            geoJson = await fetchLocalChinaGeoJson();
           } catch {
             try {
-              geoJson = await fetchLocalChinaGeoJson();
-              notifier("边界数据线路切换为本地地图");
-            } catch (localError) {
-              const hasBuiltinChina = Boolean(window.echarts?.getMap && window.echarts.getMap("china"));
-              if (!hasBuiltinChina) {
-                setMapError("全国地图数据加载失败，请检查网络后刷新");
-                throw localError;
-              }
-              countryMapName = "china";
-              notifier("边界数据线路切换为内置地图");
+              geoJson = await fetchGeoJson("100000");
+            } catch (error) {
+              setMapError("全国地图数据加载失败，请重试");
+              throw error;
             }
           }
-
-          if (geoJson) {
-            window.echarts.registerMap(countryMapName, geoJson);
-          }
+          if (!wrapper.isConnected || mapState.currentLevel !== "country") return;
+          echarts.registerMap(countryMapName, geoJson);
 
           mapState.provinceAdcodeByName.clear();
           mapState.provinceAdcodeByNormalized.clear();
@@ -1039,7 +1028,8 @@ const {
         try {
           const mapId = `travel-map-${code}`;
           const geoJson = await fetchGeoJson(code);
-          window.echarts.registerMap(mapId, geoJson);
+          if (!wrapper.isConnected || mapState.currentProvinceAdcode !== code) return;
+          echarts.registerMap(mapId, geoJson);
 
           const data = buildProvinceData(geoJson, provinceName);
 
@@ -1196,64 +1186,66 @@ const {
         rebuildVisitedIndex();
         updateStats();
 
+        if (!mapState.chart) return;
         if (mapState.currentLevel === "country") {
           renderChinaView().catch(() => {});
         } else {
           renderProvinceView(mapState.currentProvinceName, mapState.currentProvinceAdcode).catch(() => {});
         }
-      });
+      }, { signal });
+
+      async function initializeMap() {
+        setMapError("");
+        setLoading(true);
+        try {
+          if (!mapState.chart) {
+            const renderer = await import("../../utils/travel-map-renderer");
+            if (!wrapper.isConnected || signal.aborted) return;
+            echarts = renderer.echarts;
+            const chart = echarts.init(mapEl);
+            mapState.chart = chart;
+            chart.on("click", onMapClick);
+
+            bindInputSync();
+            rebuildVisitedIndex();
+            updateStats();
+            if (editable) syncStorage();
+
+            window.addEventListener("resize", () => chart.resize(), { signal });
+          }
+          await renderChinaView();
+        } catch {
+          setMapError("地图加载失败，请重试");
+        } finally {
+          setLoading(false);
+        }
+      }
 
       const observer = new IntersectionObserver(
         (entries) => {
-          const active = entries.some((entry) => entry.isIntersecting);
-          if (!active) return;
-
+          if (!entries.some((entry) => entry.isIntersecting)) return;
           observer.disconnect();
-
-          const chart = window.echarts.getInstanceByDom(mapEl) || window.echarts.init(mapEl);
-          mapState.chart = chart;
-          chart.off("click");
-          chart.on("click", onMapClick);
-
-          bindInputSync();
-          rebuildVisitedIndex();
-          updateStats();
-
-          if (editable) {
-            syncStorage();
-          }
-
-          renderChinaView().catch(() => {
-            notifier("地图初始化失败，请刷新重试", true);
-          });
-
-          window.addEventListener("resize", () => {
-            if (mapState.chart) {
-              mapState.chart.resize();
-            }
-          });
+          void initializeMap();
         },
-        {
-          rootMargin: "120px",
-        },
+        { rootMargin: "120px" },
       );
-
       observer.observe(wrapper);
-    }
-
-    async function initTravelMapWrappers() {
-      await ensureEchartsReady();
-      document.querySelectorAll(".travel-map-wrapper").forEach((wrapper) => {
-        bindWrapper(wrapper);
+      activeWrappers.set(wrapper, () => {
+        lifetime.abort();
+        observer.disconnect();
+        mapState.chart?.dispose();
       });
     }
 
-    initTravelMapWrappers().catch(() => {});
-    document.addEventListener("astro:page-load", () => {
-      initTravelMapWrappers().catch(() => {});
-    });
-    document.addEventListener("astro:after-swap", () => {
-      initTravelMapWrappers().catch(() => {});
-    });
+    function initTravelMapWrappers() {
+      for (const [wrapper, cleanup] of activeWrappers) {
+        if (wrapper.isConnected) continue;
+        cleanup();
+        activeWrappers.delete(wrapper);
+      }
+      document.querySelectorAll(".travel-map-wrapper").forEach(bindWrapper);
+    }
+
+    document.addEventListener("astro:page-load", initTravelMapWrappers);
   })();
 </script>

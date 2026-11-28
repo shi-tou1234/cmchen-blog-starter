@@ -58,7 +58,9 @@ export function GithubCardComponent(properties, children) {
             errorTag: 'GITHUB-CARD',
             errorCtx: safeRepo,
             onSuccessBody: `
-                        if (data.message === "Not Found") throw new Error("Repo not found");
+                        if (!Number.isFinite(data?.stargazers_count) || !Number.isFinite(data?.forks) || !data?.owner) {
+                            throw new Error("Invalid GitHub repository response");
+                        }
 
                         document.getElementById('${cardUuid}-description').innerText = data.description?.replace(/:[a-zA-Z0-9_]+:/g, '') || "Description not set";
                         document.getElementById('${cardUuid}-language').innerText = data.language || "Unknown";

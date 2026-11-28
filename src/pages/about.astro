@@ -37,6 +37,7 @@ const startDate = new Date(today);
 startDate.setDate(today.getDate() - HEATMAP_DAYS + 1);
 
 const commitCountMap = new Map<string, number>();
+let hasHeatmapSnapshot = false;
 
 async function fetchCommitsFromGitHub() {
   const sinceIso = startDate.toISOString();
@@ -49,9 +50,10 @@ async function fetchCommitsFromGitHub() {
     for (let page = 1; page <= 100; page += 1) {
       const url = `${externalUrlsConfig.githubApi}/repos/${externalUrlsConfig.githubRepo}/commits?sha=main&since=${encodeURIComponent(sinceIso)}&until=${encodeURIComponent(untilIso)}&per_page=100&page=${page}`;
       const response = await fetch(url, { headers });
-      if (!response.ok) break;
+      if (!response.ok) return false;
       const commits = await response.json();
-      if (!Array.isArray(commits) || commits.length === 0) break;
+      if (!Array.isArray(commits)) return false;
+      if (commits.length === 0) break;
 
       for (const commit of commits) {
         const dateString = commit?.commit?.author?.date || commit?.commit?.committer?.date;
@@ -64,8 +66,9 @@ async function fetchCommitsFromGitHub() {
       }
       if (commits.length < 100) break;
     }
+    return true;
   } catch {
-    // GitHub API 不可达/限流时热力图留空（已知问题，暂不做失败提示）
+    return false;
   }
 }
 
@@ -81,8 +84,11 @@ try {
     if (!key) continue;
     commitCountMap.set(key, (commitCountMap.get(key) || 0) + 1);
   }
+  hasHeatmapSnapshot = execSync("git rev-parse --is-shallow-repository", {
+    encoding: "utf-8", timeout: 5000,
+  }).trim() === "false";
 } catch {
-  await fetchCommitsFromGitHub();
+  hasHeatmapSnapshot = await fetchCommitsFromGitHub();
 }
 
 const daySeries = [] as Array<{ key: string; date: Date; count: number }>;
@@ -225,10 +231,15 @@ function getIntensityLevel(count: number, maxCount: number): number {
             id="about-heatmap-subtitle"
             data-days={HEATMAP_DAYS}
             data-total={totalCommits}
+            data-has-snapshot={hasHeatmapSnapshot ? "true" : "false"}
             class="text-sm text-[var(--text-color)]/65"
           >{labels.heatmapSubtitle}</p>
           <p class="mt-1 text-xs text-[var(--text-color)]/60">
             <span id="about-commit-total">{totalCommits} 次提交</span>
+          </p>
+          <p id="about-heatmap-status" class="mt-1 text-xs text-[var(--text-color)]/70" role="status" hidden>
+            <span id="about-heatmap-status-text">提交数据暂时不可用 · 已显示上次统计</span>
+            <button id="about-heatmap-retry" type="button" class="ml-2 underline" hidden>重试</button>
           </p>
         </div>
         <div class="flex items-center gap-2 text-xs text-[var(--text-color)]/65">
@@ -414,7 +425,8 @@ function getIntensityLevel(count: number, maxCount: number): number {
       for (let page = 1; page <= 100; page += 1) {
         const url = `${externalUrlsConfig.githubApi}/repos/${externalUrlsConfig.githubRepo}/commits?sha=main&since=${encodeURIComponent(since)}&until=${encodeURIComponent(until)}&per_page=100&page=${page}`;
         const response = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
-        if (!response.ok) break;
+        // 403/429 等响应不是「统计结束」，不能按 0 次提交覆盖静态快照
+        if (!response.ok) throw new Error(`GitHub API ${response.status}`);
         const commits = await response.json();
         if (!Array.isArray(commits) || commits.length === 0) break;
 
@@ -427,6 +439,8 @@ function getIntensityLevel(count: number, maxCount: number): number {
 
         if (commits.length < 100) break;
       }
+
+      if (!cells[0]?.isConnected) return;
 
       let total = 0;
       let maxCount = 1;
@@ -454,8 +468,16 @@ function getIntensityLevel(count: number, maxCount: number): number {
         subtitleEl.setAttribute('data-total', String(total));
         renderHeatmapSubtitle();
       }
+
+      const statusEl = document.getElementById('about-heatmap-status');
+      if (statusEl) statusEl.hidden = true;
     } catch {
-      // 数据异常时跳过副标题渲染
+      if (!cells[0]?.isConnected) return;
+      // 失败就地说明，保留静态统计和页面其它内容
+      const statusEl = document.getElementById('about-heatmap-status');
+      const retryBtn = document.getElementById('about-heatmap-retry');
+      if (statusEl) statusEl.hidden = false;
+      if (retryBtn instanceof HTMLButtonElement) retryBtn.hidden = false;
     }
   }
 
@@ -542,9 +564,16 @@ function getIntensityLevel(count: number, maxCount: number): number {
   }
 
   function initAboutPage() {
-    if (document.getElementById('about-heatmap-subtitle')) {
-      renderHeatmapSubtitle();
-      refreshCommitHeatmap();
+    const subtitle = document.getElementById('about-heatmap-subtitle');
+    if (!subtitle || subtitle.dataset.initialized) return;
+    subtitle.dataset.initialized = "true";
+    renderHeatmapSubtitle();
+    if (subtitle.dataset.hasSnapshot !== "true") void refreshCommitHeatmap();
+
+    const heatmapRetry = document.getElementById('about-heatmap-retry');
+    if (heatmapRetry instanceof HTMLButtonElement && !heatmapRetry.dataset.bound) {
+      heatmapRetry.addEventListener('click', () => void refreshCommitHeatmap());
+      heatmapRetry.dataset.bound = '1';
     }
 
     initHeatmapTooltip();
@@ -595,9 +624,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
     }
   }
 
-  initAboutPage();
   document.addEventListener('astro:page-load', initAboutPage);
-  document.addEventListener('astro:after-swap', initAboutPage);
 </script>
 
 <style is:global>

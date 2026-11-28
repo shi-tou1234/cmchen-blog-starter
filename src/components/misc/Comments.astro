@@ -1,8 +1,6 @@
 ---
 import { externalUrlsConfig } from "../../config";
-// Giscus 评论系统组件（基于 GitHub Discussions，无需后端）
-// 使用官方原生 script 标签写法，最大限度排除 Astro 脚本处理带来的干扰。
-// data-astro-rerun 保证 Astro View Transitions 切换页面后该脚本会重新执行。
+// Giscus 评论基于 GitHub Discussions，无需后端。
 ---
 
 <section id="comments" class="giscus-comments mt-12 pt-8 border-t border-[var(--border-color)] scroll-mt-24" aria-label="评论">
@@ -13,173 +11,168 @@ import { externalUrlsConfig } from "../../config";
     <span>评论</span>
   </h2>
   <div class="giscus-wrap">
-    <div class="giscus"></div>
+    <div class="giscus" data-repo={externalUrlsConfig.githubRepo} data-repo-id={externalUrlsConfig.giscusRepoId} data-category-id={externalUrlsConfig.giscusCategoryId}></div>
     <div class="giscus-status" data-giscus-status aria-live="polite">
       <div class="giscus-status__loading">
         <span class="giscus-status__spinner" aria-hidden="true"></span>
         <span>评论加载中…</span>
       </div>
       <div class="giscus-status__error">
-        <p>评论加载失败，可能是网络原因。</p>
-        <button type="button" class="giscus-status__retry" data-giscus-retry>重新加载</button>
+        <p>评论加载失败，可能是网络原因。文章正文不受影响。</p>
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <button type="button" class="giscus-status__retry" data-giscus-retry>重新加载</button>
+          <a href={`https://github.com/${externalUrlsConfig.githubRepo}/discussions`} target="_blank" rel="noopener noreferrer">前往 GitHub 讨论</a>
+        </div>
       </div>
     </div>
   </div>
 </section>
 
-<script
-  src="https://giscus.app/client.js"
-  data-repo={externalUrlsConfig.githubRepo}
-  data-repo-id={externalUrlsConfig.giscusRepoId}
-  data-category="General"
-  data-category-id="DIC_kwDORRKvYM4DAamD"
-  data-mapping="pathname"
-  data-strict="0"
-  data-reactions-enabled="1"
-  data-emit-metadata="0"
-  data-input-position="top"
-  data-theme="light"
-  data-lang="zh-CN"
-  crossorigin="anonymous"
-  async
-  is:inline
-  data-astro-rerun
-></script>
+<script>
+  const GISCUS_ORIGIN = 'https://giscus.app';
+  const SESSION_KEY = 'giscus-session';
+  const GISCUS_TIMEOUT = 15000;
+  let active: { root: HTMLElement; cleanup: () => void } | undefined;
+  let session = '';
 
-<script is:inline>
-(function() {
-  var GISCUS_TIMEOUT = 15000;
+  const getTheme = () => document.documentElement.dataset.theme === 'dark' ? 'dark_dimmed' : 'light';
 
-  function getGiscusThemeName() {
-    var theme = document.documentElement.getAttribute('data-theme');
-    if (theme === 'dark') return 'dark_dimmed';
-    return 'light';
-  }
-
-  function setGiscusTheme(theme) {
-    var iframe = document.querySelector('iframe.giscus-frame');
-    if (!iframe) return;
-    iframe.contentWindow.postMessage({
-      giscus: { setConfig: { theme: theme } }
-    }, 'https://giscus.app');
-  }
-
-  function initGiscusThemeSync() {
-    if (window.__giscusThemeSyncObserver) {
-      window.__giscusThemeSyncObserver.disconnect();
-      window.__giscusThemeSyncObserver = null;
+  function getPageUrl() {
+    const url = new URL(window.location.href);
+    const returnedSession = url.searchParams.get('giscus');
+    if (returnedSession) {
+      url.searchParams.delete('giscus');
+      window.history.replaceState(window.history.state, '', url);
+      session = returnedSession;
     }
-
-    // Set initial theme on the script tag before Giscus loads
-    var script = document.querySelector('script[src="https://giscus.app/client.js"]');
-    if (script) {
-      script.setAttribute('data-theme', getGiscusThemeName());
-    }
-
-    // Immediately push current theme to iframe if it already exists (e.g. after view transition rebuild)
-    setGiscusTheme(getGiscusThemeName());
-
-    // Observe theme changes
-    var observer = new MutationObserver(function(mutations) {
-      mutations.forEach(function(m) {
-        if (m.attributeName === 'data-theme') {
-          setGiscusTheme(getGiscusThemeName());
-        }
-      });
-    });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    window.__giscusThemeSyncObserver = observer;
-  }
-
-  // ========== 评论加载状态：加载中提示 / 失败提示与重试 ==========
-  function clearGiscusStatusTimer() {
-    if (window.__giscusStatusTimer) {
-      clearTimeout(window.__giscusStatusTimer);
-      window.__giscusStatusTimer = null;
-    }
-  }
-
-  function initGiscusStatus() {
-    var wrap = document.querySelector('.giscus-comments');
-    if (!wrap) return;
-    var container = wrap.querySelector('.giscus');
-    var status = wrap.querySelector('[data-giscus-status]');
-    var retryBtn = wrap.querySelector('[data-giscus-retry]');
-    if (!container || !status) return;
-
-    clearGiscusStatusTimer();
-    if (window.__giscusStatusObserver) {
-      window.__giscusStatusObserver.disconnect();
-      window.__giscusStatusObserver = null;
-    }
-
-    var markLoaded = function() {
-      clearGiscusStatusTimer();
-      if (window.__giscusStatusObserver) {
-        window.__giscusStatusObserver.disconnect();
-        window.__giscusStatusObserver = null;
+    try {
+      if (returnedSession) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else {
+        const stored: unknown = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+        if (typeof stored === 'string') session = stored;
       }
-      status.classList.add('is-loaded');
-      status.classList.remove('is-error');
+    } catch {
+      // 存储受限时仍保留本次浏览会话的登录状态。
+    }
+    url.hash = '';
+    return url;
+  }
+
+  function initComments() {
+    const root = document.getElementById('comments');
+    if (root && root === active?.root) return;
+    cleanupComments();
+    const container = root?.querySelector<HTMLElement>('.giscus');
+    const status = root?.querySelector<HTMLElement>('[data-giscus-status]');
+    const retry = root?.querySelector<HTMLButtonElement>('[data-giscus-retry]');
+    if (!root || !container || !status || !retry) return;
+
+    const pageUrl = getPageUrl();
+    const canonicalUrl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href || pageUrl.toString();
+    const description = document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
+    const lifetime = new AbortController();
+    let iframe: HTMLIFrameElement | undefined;
+    let timer: number | undefined;
+    let ready = false;
+    const sendTheme = () => {
+      if (!ready) return;
+      iframe?.contentWindow?.postMessage({ giscus: { setConfig: { theme: getTheme() } } }, GISCUS_ORIGIN);
+    };
+    const themeObserver = new MutationObserver(sendTheme);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    active = {
+      root,
+      cleanup() {
+        lifetime.abort();
+        themeObserver.disconnect();
+        window.clearTimeout(timer);
+        iframe?.remove();
+      },
     };
 
-    status.classList.remove('is-loaded', 'is-error');
+    const showError = () => {
+      window.clearTimeout(timer);
+      ready = false;
+      iframe?.remove();
+      iframe = undefined;
+      status.classList.remove('is-loaded');
+      status.classList.add('is-error');
+    };
 
-    var watchIframe = function(iframe) {
-      if (!iframe || iframe.dataset.giscusLoaded === 'true') {
-        if (iframe) markLoaded();
+    const loadFrame = () => {
+      window.clearTimeout(timer);
+      ready = false;
+      status.classList.remove('is-loaded', 'is-error');
+      const url = new URL('/zh-CN/widget', GISCUS_ORIGIN);
+      url.search = new URLSearchParams({
+        origin: pageUrl.toString(),
+        session,
+        theme: getTheme(),
+        repo: container.dataset.repo || '',
+        repoId: container.dataset.repoId || '',
+        category: 'General',
+        categoryId: container.dataset.categoryId || '',
+        term: pageUrl.pathname.length > 1 ? pageUrl.pathname.slice(1).replace(/\.\w+$/, '') : 'index',
+        description,
+        backLink: canonicalUrl,
+        strict: '0',
+        reactionsEnabled: '1',
+        emitMetadata: '0',
+        inputPosition: 'top',
+      }).toString();
+      const nextFrame = document.createElement('iframe');
+      nextFrame.className = 'giscus-frame';
+      nextFrame.title = 'Giscus 评论';
+      nextFrame.allow = 'clipboard-write';
+      nextFrame.width = '100%';
+      nextFrame.inert = true;
+      nextFrame.style.visibility = 'hidden';
+      nextFrame.src = url.toString();
+      iframe = nextFrame;
+      container.replaceChildren(nextFrame);
+      timer = window.setTimeout(showError, GISCUS_TIMEOUT);
+    };
+
+    window.addEventListener('message', (event) => {
+      if (!iframe || !root.isConnected || event.origin !== GISCUS_ORIGIN || event.source !== iframe.contentWindow) return;
+      const message = event.data?.giscus;
+      const error = typeof message?.error === 'string' ? message.error : '';
+      if (message?.signOut || (session && /bad credentials|invalid session|invalid state value/i.test(error))) {
+        session = '';
+        try { localStorage.removeItem(SESSION_KEY); } catch { /* 存储可能不可用 */ }
+        loadFrame();
         return;
       }
-      iframe.addEventListener('load', function() {
-        iframe.dataset.giscusLoaded = 'true';
-        markLoaded();
-      });
-    };
-
-    var iframe = container.querySelector('iframe.giscus-frame');
-    watchIframe(iframe);
-
-    var observer = new MutationObserver(function() {
-      var next = container.querySelector('iframe.giscus-frame');
-      if (next) watchIframe(next);
-    });
-    observer.observe(container, { childList: true, subtree: true });
-    window.__giscusStatusObserver = observer;
-
-    window.__giscusStatusTimer = setTimeout(function() {
-      var current = container.querySelector('iframe.giscus-frame');
-      if (!current || current.dataset.giscusLoaded !== 'true') {
-        status.classList.add('is-error');
+      // 没有已创建的讨论时，Giscus 仍可显示输入框并创建首条评论。
+      if (error && !/discussion not found|unable to resolve to a discussion/i.test(error)) {
+        showError();
+        return;
       }
-    }, GISCUS_TIMEOUT);
-
-    if (retryBtn && retryBtn.dataset.bound !== 'true') {
-      retryBtn.dataset.bound = 'true';
-      retryBtn.addEventListener('click', function() {
-        container.innerHTML = '';
-        var script = document.querySelector('script[src="https://giscus.app/client.js"]');
-        if (script) {
-          var clone = script.cloneNode(true);
-          script.remove();
-          document.body.appendChild(clone);
-        }
-        initGiscusStatus();
-      });
-    }
+      const height = Number(message?.resizeHeight);
+      if (!Number.isFinite(height) || height <= 0) return;
+      iframe.style.height = `${height}px`;
+      // iframe 的 load（包括网络错误页）不能证明应用已就绪。
+      if (!ready) {
+        ready = true;
+        window.clearTimeout(timer);
+        iframe.inert = false;
+        iframe.style.visibility = '';
+        status.classList.add('is-loaded');
+        sendTheme();
+      }
+    }, { signal: lifetime.signal });
+    retry.addEventListener('click', loadFrame, { signal: lifetime.signal });
+    loadFrame();
   }
 
-  document.addEventListener('astro:page-load', initGiscusThemeSync);
-  document.addEventListener('astro:page-load', initGiscusStatus);
-  document.addEventListener('astro:after-swap', initGiscusThemeSync);
-  document.addEventListener('astro:after-swap', initGiscusStatus);
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initGiscusThemeSync);
-    document.addEventListener('DOMContentLoaded', initGiscusStatus);
-  } else {
-    initGiscusThemeSync();
-    initGiscusStatus();
+  function cleanupComments() {
+    active?.cleanup();
+    active = undefined;
   }
-})();
+
+  initComments();
+  document.addEventListener('astro:before-swap', cleanupComments);
+  document.addEventListener('astro:page-load', initComments);
 </script>
 
 <style is:global>

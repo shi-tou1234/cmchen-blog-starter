@@ -9,8 +9,6 @@ declare global {
     __loadPagefindNow?: () => Promise<boolean>;
     /** 搜索面板的 visualViewport resize/scroll 监听（Search.astro 换页时先解绑旧的） */
     __searchViewportHandler?: () => void;
-    /** TravelMap 懒加载后的 echarts core 实例（仅注册 map + tooltip，首次进入视口时赋值） */
-    echarts: typeof import("echarts/core");
     /** about 页热力图 tooltip 监听器集合（页面切换前清理用） */
     __heatmapTooltipHandlers?: {
       enter?: EventListener;
@@ -19,8 +17,6 @@ declare global {
     };
     /** about 页热力图 mouseenter 单监听清理引用（历史遗留接口） */
     __heatmapTooltipHandler?: EventListener;
-    /** TravelMap GeoJSON 缓存 */
-    __travelGeoCache?: Record<string, any>;
     /** 卡片入场动画的 IntersectionObserver（utils/reveal.ts 持有，换页时先断开旧的） */
     __postCardRevealObserver?: IntersectionObserver;
     /** 全局键盘快捷键只绑定一次（KeyboardShortcuts.astro） */

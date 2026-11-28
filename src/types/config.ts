@@ -31,6 +31,7 @@ export type ExternalUrlsConfig = {
 	githubRepo: string;
 	/** Giscus 评论系统 repo-id */
 	giscusRepoId: string;
+	giscusCategoryId: string;
 	/** 高德地图行政区划数据 API 根地址 */
 	geoDataVBase: string;
 	/** 高德地图行政区划数据 API 旧版根地址 */

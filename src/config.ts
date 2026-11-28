@@ -36,6 +36,7 @@ export const externalUrlsConfig: ExternalUrlsConfig = {
 	githubApi: "https://api.github.com",
 	githubRepo: "shi-tou1234/cmchen-blog-starter",
 	giscusRepoId: "",
+	giscusCategoryId: "",
 	geoDataVBase: "https://geo.datav.aliyun.com/areas_v3/bound",
 	geoDataVBaseLegacy: "https://geo.datav.aliyun.com/areas/bound",
 };

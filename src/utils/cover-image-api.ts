@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import type { CollectionEntry } from 'astro:content'
+import { coverFilename } from './cover-filename.mjs'
+import { baseUrl, blogCoverUrl } from './url-utils'
 import {
   coverImageConfig,
   buildSearchQuery,
@@ -243,18 +245,6 @@ async function searchPicsum(
   }
 }
 
-/**
- * 每篇文章一张专属封面：文件名由文章 ID 的 sha256 派生，天然互不重复。
- * 新增文章会得到全新的文件名，构建前的 ensure-post-covers 脚本负责把图补齐。
- * BASE_URL 由 Astro 注入：站点部署是 /cmchen-blog/，桌面离线包是 /。
- */
-function localCoverUrl(postId: string): string {
-  const normalized = postId.replace(/\\/g, '/').split('/')[0];
-  const filename = createHash('sha256').update(normalized).digest('hex').slice(0, 20) + '.webp';
-  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
-  return `${base}/covers/${filename}`;
-}
-
 async function searchCoverImage(
   postId: string,
   query: string,
@@ -282,11 +272,14 @@ export interface ResolvedCover {
 }
 
 export async function resolveCoverImage(
-  postId: string,
-  userImage: string,
-  title: string,
+  entry: CollectionEntry<'blog'>,
   categories: string[],
 ): Promise<ResolvedCover> {
+  const { id: postId, data: { title, image } } = entry
+  // 文章 URL 会被 Astro 规范化，但封面文件以原始目录名生成。
+  const sourcePath = entry.filePath?.replace(/\\/g, '/')
+  const postDirectory = sourcePath?.match(/(?:^|\/)src\/content\/blog\/([^/]+)\//)?.[1] ?? postId.split('/')[0]
+  const userImage = blogCoverUrl(image, postDirectory)
   if (userImage) {
     if (/^https?:\/\//i.test(userImage) || userImage.startsWith('/')) {
       return { imageUrl: userImage, photographer: '', photographerUrl: '', source: 'user' }
@@ -313,9 +306,9 @@ export async function resolveCoverImage(
   if (!coverImageConfig.apiKey || coverImageConfig.provider === 'picsum') {
     // 外链图源在国内经常超时，优先用随站点一起发布的本地封面。
     if (coverImageConfig.localCoverFallback) {
-      const url = localCoverUrl(postId)
-      if (url) {
-        return { imageUrl: url, photographer: '', photographerUrl: '', source: 'fallback' }
+      const filename = coverFilename(postDirectory)
+      if (fs.existsSync(path.join(process.cwd(), 'public/covers', filename))) {
+        return { imageUrl: baseUrl('covers/' + filename), photographer: '', photographerUrl: '', source: 'fallback' }
       }
     }
     if (!coverImageConfig.apiKey && coverImageConfig.provider !== 'picsum' && !warnedMissingKey) {

@@ -15,8 +15,8 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { coverFilename } from '../src/utils/cover-filename.mjs';
 
 const ROOT = path.resolve('.');
 const POSTS_DIR = path.join(ROOT, 'src/content/blog');
@@ -29,14 +29,6 @@ const CONCURRENCY = 8;
 const MAX_CANDIDATES = 30;
 const FORCE = process.argv.includes('--force');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
-
-export function normalizePostId(postId) {
-  return postId.replace(/\\/g, '/').split('/')[0];
-}
-
-export function coverFilename(postId) {
-  return createHash('sha256').update(normalizePostId(postId)).digest('hex').slice(0, 20) + '.webp';
-}
 
 function seedOf(hash) {
   return parseInt(hash.slice(0, 8), 16) >>> 0;

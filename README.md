@@ -134,7 +134,7 @@ export default defineConfig({
 
 后台的在线编辑（文章、站点设置、安全密码）都通过 GitHub API 写入仓库源码，需要先在 **GitHub** 页配置：
 
-1. 到 GitHub 的 `Settings → Developer settings → Personal access tokens` 生成一个具有仓库读写权限的 Token（`Contents: Read and write`）。现在后台使用的是我这个仓库的token,克隆本仓库的时候需要自己申请。
+1. 到 GitHub 的 `Settings → Developer settings → Personal access tokens` 生成一个具有仓库读写权限的 Token（`Contents: Read and write`）。模板默认指向本仓库。克隆后请修改 `src/config.ts` 中的 `githubRepo`，并在后台填写你自己的 Token。
 2. 在后台 **GitHub** 页填入 Token、分支名（默认 `main`），点击保存。
 3. Token 只保存在浏览器本地（localStorage / sessionStorage），不会写入仓库。
 

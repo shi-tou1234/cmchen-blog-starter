@@ -1,6 +1,6 @@
 ---
 import '@styles/global.css'
-import { siteConfig, licenseConfig } from '@/config'
+import { siteConfig, licenseConfig, externalUrlsConfig } from '@/config'
 import MainPageLayout from '@layouts/MainPageLayout.astro'
 import Markdown from '@components/misc/Markdown.astro'
 import ImageModule from '@components/misc/ImageModule.astro'
@@ -16,7 +16,7 @@ import DerivationPopup from '@components/misc/DerivationPopup.astro'
 import { render } from 'astro:content'
 import i18nit from '@i18n/translation'
 
-import { blogCoverUrl, getRelativeLocaleUrl } from '@/utils/url-utils'
+import { getRelativeLocaleUrl } from '@/utils/url-utils'
 import { formatFullDate } from '@/utils/time'
 import { getBlogEntrySort } from '@utils/content-utils'
 import { estimateReadingMinutes, estimateWordCount } from '@utils/reading-time'
@@ -26,6 +26,7 @@ import { resolveAssetUrl } from '@utils/asset-url'
 
 
 const currentLang = 'zh-cn';
+const commentsEnabled = Boolean(externalUrlsConfig.giscusRepoId && externalUrlsConfig.giscusCategoryId);
 const t = i18nit(currentLang);
 
 export async function getStaticPaths() {
@@ -56,9 +57,8 @@ const { entry, prev, next } = Astro.props;
 const { Content } = await render(entry); // 获取渲染后的正文内容
 
 const pageTitle = entry.data.title + ' - ' + siteConfig.title;
-const userImage = blogCoverUrl(entry.data.image, entry.id);
 const currentCategories = getPostCategories(entry, currentLang);
-const resolvedCover = await resolveCoverImage(entry.id, userImage, entry.data.title, currentCategories);
+const resolvedCover = await resolveCoverImage(entry, currentCategories);
 const image = resolvedCover.source === 'user' ? resolvedCover.imageUrl : '';
 const externalImage = resolvedCover.source !== 'user' ? resolvedCover.imageUrl : '';
 const readingMinutes = estimateReadingMinutes(entry.body || '');
@@ -84,7 +84,7 @@ const homeLabel = '首页';
 const updatedLabel = '最后更新于';
 const showUpdatedDate = entry.data.updatedDate && entry.data.updatedDate.valueOf() > entry.data.pubDate.valueOf();
 // 分享卡片（OG）封面：用户封面为本地资源需解析为构建后路径，外部图直接使用
-const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(userImage) : (resolvedCover.imageUrl || '');
+const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCover.imageUrl) : (resolvedCover.imageUrl || '');
 
 ---
 <MainPageLayout title={pageTitle} lang={currentLang} description={entry.data.description} image={ogImageSrc} type="article">
@@ -130,12 +130,12 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(userImage) 
                 {!showUpdatedDate && <div class="pb-10"></div>}
             </div>
             {image && (
-                <div class="cover h-[55vh] min-h-[260px] max-h-[620px] overflow-hidden rounded-xl ring-1 ring-inset ring-[var(--border-color)]">
+                <div data-post-cover class="cover h-[55vh] min-h-[260px] max-h-[620px] overflow-hidden rounded-xl ring-1 ring-inset ring-[var(--border-color)]">
                     <ImageModule src={image} alt={`${entry.data.title} 封面图`} class="w-full h-full object-cover object-center"/>
                 </div>
             )}
             {!image && externalImage && (
-                <div class="cover h-[55vh] min-h-[260px] max-h-[620px] overflow-hidden rounded-xl ring-1 ring-inset ring-[var(--border-color)] relative">
+                <div data-post-cover class="cover h-[55vh] min-h-[260px] max-h-[620px] overflow-hidden rounded-xl ring-1 ring-inset ring-[var(--border-color)] relative">
                     <ImageModule src={externalImage} alt={`${entry.data.title} 封面图`} class="w-full h-full object-cover object-center"/>
                     {resolvedCover.photographer && (
                         <span class="absolute bottom-3 right-3 z-10 text-xs px-2.5 py-1 rounded-full bg-black/50 text-white/80 backdrop-blur">
@@ -169,7 +169,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(userImage) 
                     />
                 )
             }
-            <Comments mapping="pathname" title={entry.data.title} />
+            {commentsEnabled && <Comments />}
         </div>
 
         <aside class="post-right-sidebar" aria-label={t('toc')}>
@@ -183,24 +183,41 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(userImage) 
                     >
                         {backButtonText}
                     </button>
-                    <button
-                        id="post-comment-button"
-                        class="post-back-floating__button post-comment-floating__button"
-                        type="button"
-                        title="跳转到评论"
-                        aria-label="跳转到评论"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
-                        </svg>
-                        <span>评论</span>
-                    </button>
+                    {commentsEnabled && (
+                        <button
+                            id="post-comment-button"
+                            class="post-back-floating__button post-comment-floating__button"
+                            type="button"
+                            title="跳转到评论"
+                            aria-label="跳转到评论"
+                        >
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                            </svg>
+                            <span>评论</span>
+                        </button>
+                    )}
                 </div>
                 <BackTop />
             </div>
         </aside>
     </div>
 </MainPageLayout>
+
+<script>
+    function initPostCover() {
+        const cover = document.querySelector<HTMLElement>('[data-post-cover]');
+        const image = cover?.querySelector('img');
+        if (!cover || !image || cover.dataset.bound) return;
+        cover.dataset.bound = "true";
+        const hideCover = () => { cover.hidden = true; };
+        if (image.complete && image.naturalWidth === 0) hideCover();
+        else image.addEventListener('error', hideCover, { once: true });
+    }
+
+    initPostCover();
+    document.addEventListener('astro:page-load', initPostCover);
+</script>
 
 <script define:vars={{ backFallbackUrl }}>
     function initPostBackButton() {

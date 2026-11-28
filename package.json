@@ -32,6 +32,7 @@
     "astro-icon": "^1.1.5",
     "echarts": "5.4.3",
     "hastscript": "^9.0.1",
+    "json5": "2.2.3",
     "katex": "^0.16.22",
     "pagefind": "^1.4.0",
     "pdfjs-dist": "^5.4.29",
