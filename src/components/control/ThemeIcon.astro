@@ -3,112 +3,121 @@ const className = Astro.props.class;
 import { Icon } from "astro-icon/components";
 ---
 
-<div class="theme-toggle-wrap">
-  <button id="themeToggle" type="button" title="选择外观" aria-label="选择外观" aria-haspopup="menu" aria-expanded="false" class={className}>
+<button id="themeToggle" title="切换明暗模式" class={className}>
     <Icon name="material-symbols:dark-mode-outline-rounded" class="moon w-5 h-5"/>
     <Icon name="material-symbols:wb-sunny-outline-rounded" class="sun w-5 h-5"/>
     <Icon name="material-symbols:radio-button-partial-outline" class="system w-5 h-5"/>
-  </button>
-  <div id="theme-menu" class="theme-menu" role="menu" aria-label="外观选择" hidden>
-    <button type="button" role="menuitemradio" data-theme-choice="system" aria-checked="false">跟随系统</button>
-    <button type="button" role="menuitemradio" data-theme-choice="light" aria-checked="false">浅色</button>
-    <button type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="false">深色</button>
-  </div>
-</div>
+</button>
 
 <script is:inline>
 if (typeof window !== 'undefined') {
   const THEME_MEDIA_QUERY = '(prefers-color-scheme: dark)';
-  const LABELS = { system: '跟随系统', light: '浅色', dark: '深色' };
 
   function initThemeToggle() {
-    const htmlRoot = document.documentElement;
+    const htmlRoot = document.querySelector('html');
     const themeToggle = document.getElementById('themeToggle');
-    const menu = document.getElementById('theme-menu');
-    if (!htmlRoot || !themeToggle || !menu) return;
 
     const getTheme = () => {
-      const stored = localStorage.getItem('theme') || '';
-      return ['dark', 'light', 'system'].includes(stored) ? stored : 'system';
-    };
-
-    let transitionTimer;
-    const setTheme = (choice) => {
-      const preference = ['dark', 'light', 'system'].includes(choice) ? choice : 'system';
-      const resolved = preference === 'system'
-        ? (window.matchMedia(THEME_MEDIA_QUERY).matches ? 'dark' : 'light')
-        : preference;
-
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (!reduce) {
-        htmlRoot.classList.add('theme-transition');
-        clearTimeout(transitionTimer);
-        transitionTimer = setTimeout(() => htmlRoot.classList.remove('theme-transition'), 220);
+      const localStorageTheme = localStorage?.getItem("theme") ?? '';
+      if (['dark', 'light', 'system'].includes(localStorageTheme)) {
+        return localStorageTheme;
       }
-
-      htmlRoot.classList.toggle('system-theme', preference === 'system');
-      htmlRoot.setAttribute('data-theme', resolved);
-      localStorage.setItem('theme', preference);
-      themeToggle.title = `外观：${LABELS[preference]}`;
-      themeToggle.setAttribute('aria-label', `外观：${LABELS[preference]}，点击选择`);
-
-      menu.querySelectorAll('[data-theme-choice]').forEach((item) => {
-        item.setAttribute('aria-checked', String(item.dataset.themeChoice === preference));
-      });
+      return 'system';
     };
 
+    const setTheme = (themeSet) => {
+      htmlRoot.classList.toggle('system-theme', themeSet === 'system');
+      // 始终显式设置 data-theme（亮色也设成 light），避免删属性导致部分样式失效
+      const resolved = themeSet === 'system'
+        ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+        : themeSet;
+      htmlRoot.setAttribute('data-theme', resolved);
+      window.localStorage.setItem('theme', themeSet);
+    };
+
+    // 系统主题变化监听器
     const handleSystemThemeChange = (e) => {
       if (htmlRoot.classList.contains('system-theme')) {
         htmlRoot.setAttribute('data-theme', e.matches ? 'dark' : 'light');
       }
     };
+
     const mediaQuery = window.matchMedia(THEME_MEDIA_QUERY);
-    const oldHandler = window.__themeSystemThemeChangeHandler;
-    if (oldHandler) mediaQuery.removeEventListener('change', oldHandler);
+    const oldSystemThemeChangeHandler = window.__themeSystemThemeChangeHandler;
+    if (oldSystemThemeChangeHandler) {
+      mediaQuery.removeEventListener('change', oldSystemThemeChangeHandler);
+    }
     mediaQuery.addEventListener('change', handleSystemThemeChange);
     window.__themeSystemThemeChangeHandler = handleSystemThemeChange;
 
-    const closeMenu = (returnFocus = false) => {
-      if (menu.hidden) return;
-      menu.hidden = true;
-      themeToggle.setAttribute('aria-expanded', 'false');
-      if (returnFocus) themeToggle.focus();
-    };
+    // ===== 圆形揭示动画（View Transitions，学习自 clay-blog）=====
+    // 点击切换后，新主题以按钮中心为圆心作圆形扩散覆盖全屏
+    const motionOK = window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
 
-    themeToggle.onclick = () => {
-      const willOpen = menu.hidden;
-      menu.hidden = !willOpen;
-      themeToggle.setAttribute('aria-expanded', String(willOpen));
-      if (willOpen) {
-        const checked = menu.querySelector('[aria-checked="true"]') || menu.querySelector('[data-theme-choice]');
-        checked?.focus();
+    // 运行时注入揭示关键帧的样式容器（跨路由复用同一个元素）
+    const themeRevealStyle = document.getElementById('theme-reveal-style') ?? (() => {
+      const styleEl = document.createElement('style');
+      styleEl.id = 'theme-reveal-style';
+      document.head.append(styleEl);
+      return styleEl;
+    })();
+
+    let themeSwitching = false;
+    let themeAnimTimer;
+
+    const handleToggleClick = () => {
+      if (themeSwitching) return;
+      const isCurrentlyDark = htmlRoot.getAttribute('data-theme') === 'dark';
+      const nextTheme = isCurrentlyDark ? 'light' : 'dark';
+
+      // 支持 View Transitions 且不在 Astro 路由过渡中时走圆形揭示
+      if (
+        motionOK &&
+        document.startViewTransition &&
+        !htmlRoot.hasAttribute('data-astro-transition')
+      ) {
+        const rect = themeToggle.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const radius =
+          Math.hypot(
+            Math.max(x, window.innerWidth - x),
+            Math.max(y, window.innerHeight - y),
+          ) + 20;
+        const xPercent = (x / window.innerWidth) * 100;
+        const yPercent = (y / window.innerHeight) * 100;
+        // CSS 中 circle() 的百分比半径相对 hypot(宽,高)/sqrt(2) 解析；
+        // 用百分比而非 px，避免高 DPR 屏幕上快照按设备像素栅格化导致半径缩水
+        const radiusReference =
+          Math.hypot(window.innerWidth, window.innerHeight) / Math.SQRT2;
+        const radiusPercent = (radius / radiusReference) * 100;
+
+        themeSwitching = true;
+        themeRevealStyle.textContent = `@keyframes theme-reveal { from { clip-path: circle(0% at ${xPercent.toFixed(4)}% ${yPercent.toFixed(4)}%); } to { clip-path: circle(${radiusPercent.toFixed(4)}% at ${xPercent.toFixed(4)}% ${yPercent.toFixed(4)}%); } }`;
+        htmlRoot.classList.add('theme-vt');
+        const vt = document.startViewTransition(() => setTheme(nextTheme));
+        vt.finished
+          .catch(() => {})
+          .finally(() => {
+            themeSwitching = false;
+            htmlRoot.classList.remove('theme-vt');
+          });
+        return;
+      }
+
+      // 降级方案：直接切换，辅以轻微的整体沉降动画提示变化
+      setTheme(nextTheme);
+      if (motionOK) {
+        htmlRoot.classList.remove('theme-anim');
+        void htmlRoot.offsetWidth;
+        htmlRoot.classList.add('theme-anim');
+        window.clearTimeout(themeAnimTimer);
+        themeAnimTimer = window.setTimeout(() => htmlRoot.classList.remove('theme-anim'), 400);
       }
     };
 
-    if (menu.dataset.bound !== 'true') {
-      menu.dataset.bound = 'true';
-      menu.addEventListener('click', (event) => {
-        const choice = event.target instanceof Element ? event.target.closest('[data-theme-choice]') : null;
-        if (!(choice instanceof HTMLElement)) return;
-        setTheme(choice.dataset.themeChoice);
-        closeMenu(true);
-      });
-      menu.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          closeMenu(true);
-        }
-      });
-      const oldDocClick = window.__themeMenuClickHandler;
-      if (oldDocClick) document.removeEventListener('click', oldDocClick);
-      const handleDocClick = (event) => {
-        if (menu.hidden) return;
-        if (event.target instanceof Node && !menu.contains(event.target) && !themeToggle.contains(event.target)) {
-          closeMenu();
-        }
-      };
-      document.addEventListener('click', handleDocClick);
-      window.__themeMenuClickHandler = handleDocClick;
+    if (themeToggle) {
+      themeToggle.onclick = handleToggleClick;
     }
 
     setTheme(getTheme());
@@ -121,75 +130,37 @@ if (typeof window !== 'undefined') {
 
 
 <style>
-  .theme-toggle-wrap {
-    position: relative;
-    display: inline-flex;
-  }
+    #themeToggle .moon {
+        display: none;
+    }
 
-  #themeToggle .moon,
-  #themeToggle .sun,
-  #themeToggle .system {
-    display: none;
-  }
+    #themeToggle .sun {
+        display: none;
+    }
 
-  #themeToggle .sun {
-    display: inline-block;
-  }
+    #themeToggle .system {
+        display: none;
+    }
 
-  html[data-theme="dark"] #themeToggle .moon {
-    display: inline-block;
-  }
+    #themeToggle .sun {
+        display: inline-block;
+    }
 
-  html[data-theme="dark"] #themeToggle .sun {
-    display: none;
-  }
+    html[data-theme="dark"] #themeToggle .moon {
+        display: inline-block;
+    }
 
-  html.system-theme #themeToggle .system {
-    display: inline-block;
-  }
+    html[data-theme="dark"] #themeToggle .sun {
+        display: none;
+    }
 
-  html.system-theme #themeToggle .sun,
-  html.system-theme #themeToggle .moon {
-    display: none;
-  }
+    html.system-theme #themeToggle .system {
+        display: inline-block;
+    }
 
-  .theme-menu {
-    position: absolute;
-    top: calc(100% + 0.4rem);
-    right: 0;
-    z-index: var(--z-modal);
-    min-width: 7.5rem;
-    padding: 0.3rem;
-    border: 1px solid var(--border-color);
-    border-radius: 0.6rem;
-    background: var(--bg-color);
-    box-shadow: 0 6px 20px var(--shadow-color);
-  }
+    html.system-theme #themeToggle .sun,
+    html.system-theme #themeToggle .moon {
+        display: none;
+    }
 
-  .theme-menu[hidden] {
-    display: none;
-  }
-
-  .theme-menu button {
-    display: block;
-    width: 100%;
-    padding: 0.4rem 0.6rem;
-    border: 0;
-    border-radius: 0.4rem;
-    background: transparent;
-    color: var(--text-color);
-    font-size: 0.85rem;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .theme-menu button:hover,
-  .theme-menu button:focus-visible {
-    background: var(--hover-bg-color);
-  }
-
-  .theme-menu button[aria-checked="true"] {
-    color: var(--link-color);
-    font-weight: 700;
-  }
 </style>
