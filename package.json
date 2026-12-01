@@ -16,6 +16,7 @@
     "covers:curated": "node script/apply-curated-covers.mjs",
     "cache:covers": "node script/cache-picsum-covers.mjs --base /cmchen-blog-starter/",
     "test:covers": "node --test script/cache-picsum-covers.test.mjs",
+    "drift": "node script/theme-drift.mjs",
     "check": "astro check",
     "lint": "eslint src --ext .ts,.astro",
     "lint:fix": "eslint src --ext .ts,.astro --fix",
