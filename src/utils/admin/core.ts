@@ -12,8 +12,10 @@ import {
   ADMIN_GH_BRANCH_KEY,
   ADMIN_GH_API_URL_KEY,
   TRUSTED_API_HOSTS_KEY,
-  ADMIN_PREVIEW_DRAFT_KEY,
-  ADMIN_PREVIEW_RESULT_KEY,
+  getActivePreviewSessionKey,
+  getPreviewContentKey,
+  getPreviewDraftKey,
+  getPreviewResultKey,
   REPO_OWNER,
   REPO_NAME,
   GITHUB_API_DEFAULT,
@@ -294,44 +296,96 @@ export function saveGitHubDraft() {
   syncApiBase();
 }
 
-export function getPreviewPageUrl() {
-  return new URL(PREVIEW_TOOL_PATH, `${window.location.origin}${BASE_URL}`).toString();
+export function getPreviewPageUrl(sessionId: string) {
+  const url = new URL(PREVIEW_TOOL_PATH, `${window.location.origin}${BASE_URL}`);
+  url.searchParams.set("session", sessionId);
+  return url.toString();
 }
 
-export function savePreviewDraft() {
-  const content = ((document.getElementById("post-content") as HTMLTextAreaElement | null)?.value || "");
-  const title = ((document.getElementById("post-title") as HTMLInputElement | null)?.value || "");
-  const slug = ((document.getElementById("post-slug") as HTMLInputElement | null)?.value || "");
-  const lang = ((document.getElementById("post-lang") as HTMLSelectElement | null)?.value || "zh-cn");
-  const payload = {
-    content,
-    title,
-    slug,
-    lang,
-    updatedAt: Date.now(),
-    returnUrl: `${window.location.origin}${BASE_URL}admin`,
-  };
-  localStorage.setItem(ADMIN_PREVIEW_DRAFT_KEY, JSON.stringify(payload));
+function getPreviewScope(scope: string): string {
+  if (!scope.startsWith("new:")) return scope;
+  // 新建草稿恢复槽按分支和语言共享，预览会话还需区分准备新建的文章。
+  const slug = (document.getElementById("post-slug") as HTMLInputElement | null)?.value.trim() ?? "";
+  const lang = (document.getElementById("post-lang") as HTMLSelectElement | null)?.value ?? "";
+  return JSON.stringify([scope, lang, slug]);
 }
 
-export function applyPreviewResult() {
-  const raw = localStorage.getItem(ADMIN_PREVIEW_RESULT_KEY);
-  if (!raw) return false;
-
+/** 只允许启动预览的后台标签页为当前文章和分支回填。 */
+export function savePreviewDraft(draftScope: string, branch: string): string {
+  const scope = getPreviewScope(draftScope);
+  const content = (document.getElementById("post-content") as HTMLTextAreaElement | null)?.value ?? "";
+  const sessionId = typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const draftKey = getPreviewDraftKey(sessionId);
+  localStorage.setItem(draftKey, JSON.stringify({ content, scope, branch, sessionId }));
   try {
-    const parsed = JSON.parse(raw);
-    const nextContent = String(parsed?.content || "");
-    const textarea = document.getElementById("post-content") as HTMLTextAreaElement | null;
-    if (textarea) {
-      textarea.value = nextContent;
+    sessionStorage.setItem(getActivePreviewSessionKey(scope, branch), sessionId);
+  } catch (error) {
+    localStorage.removeItem(draftKey);
+    throw error;
+  }
+  return sessionId;
+}
+
+export function consumePreviewResultKey(draftScope: string, branch: string, sessionId: string, resultValue: string) {
+  try {
+    const resultKey = getPreviewResultKey(sessionId);
+    // 若预览在确认过程中又送出了一稿，保留它供用户再次确认。
+    if (localStorage.getItem(resultKey) !== resultValue) return;
+    localStorage.removeItem(resultKey);
+    localStorage.removeItem(getPreviewDraftKey(sessionId));
+    localStorage.removeItem(getPreviewContentKey(sessionId));
+    localStorage.removeItem(`${getPreviewContentKey(sessionId)}:updated-at`);
+    const sessionKey = getActivePreviewSessionKey(getPreviewScope(draftScope), branch);
+    if (sessionStorage.getItem(sessionKey) === sessionId) sessionStorage.removeItem(sessionKey);
+  } catch { /* 正文已保存，忽略会话清理失败 */ }
+}
+
+type PreviewApplyResult =
+  | { applied: true; sessionId: string; resultValue: string; conflict: boolean }
+  | { applied: false; message: string };
+
+export function applyPreviewResult(
+  draftScope: string,
+  branch: string,
+  onBeforeApply: () => void,
+): PreviewApplyResult {
+  try {
+    const scope = getPreviewScope(draftScope);
+    const sessionId = sessionStorage.getItem(getActivePreviewSessionKey(scope, branch));
+    if (!sessionId) {
+      return {
+        applied: false,
+        message: draftScope.startsWith("new:")
+          ? "当前标签页未为这篇新稿启动预览；请切回打开预览时的分支、语言和 slug（原本为空则留空），或重新打开预览"
+          : "当前标签页未为这篇文章和分支启动预览；请在此处打开预览编辑器",
+      };
     }
-    localStorage.removeItem(ADMIN_PREVIEW_RESULT_KEY);
-    setMsg(document.getElementById("post-msg"), "已从预览页回填 Markdown，可直接保存文章");
-    return true;
+    const resultValue = localStorage.getItem(getPreviewResultKey(sessionId));
+    if (resultValue === null) {
+      return { applied: false, message: "当前预览没有待回填内容；请在最近打开的预览页点击「回填」" };
+    }
+
+    const draft = JSON.parse(localStorage.getItem(getPreviewDraftKey(sessionId)) ?? "null");
+    const result = JSON.parse(resultValue);
+    if (draft?.sessionId !== sessionId || draft.scope !== scope || draft.branch !== branch
+      || typeof draft.content !== "string" || result?.sessionId !== sessionId || typeof result.content !== "string") {
+      return { applied: false, message: "预览会话与当前文章或分支不匹配，或数据已失效；请重新打开预览" };
+    }
+    const textarea = document.getElementById("post-content") as HTMLTextAreaElement | null;
+    if (!textarea) return { applied: false, message: "当前正文编辑器不可用" };
+
+    const changed = textarea.value !== result.content;
+    const conflict = changed && textarea.value !== draft.content;
+    if (conflict && !window.confirm("打开预览后，后台正文已发生变化。确定用预览内容覆盖当前正文吗？取消将保留两边的内容。")) {
+      return { applied: false, message: "已取消回填，后台正文和预览内容均已保留" };
+    }
+    if (changed) onBeforeApply();
+    textarea.value = result.content;
+    return { applied: true, sessionId, resultValue, conflict };
   } catch {
-    localStorage.removeItem(ADMIN_PREVIEW_RESULT_KEY);
-    setMsg(document.getElementById("post-msg"), "预览回填数据损坏，请重新打开预览", true);
-    return false;
+    return { applied: false, message: "无法读取或备份当前预览会话，已停止回填；请检查本地存储后重试" };
   }
 }
 
@@ -342,10 +396,6 @@ export async function verifyPassword(password: string) {
 
 export async function loadSecurityConfig() {
   await adminService.loadSecurityConfig();
-}
-
-export function hasPasswordConfigured() {
-  return adminService.hasPassword();
 }
 
 export async function getFileMeta(repoPath: string, token: string, branch: string, allowReadonlyFallback = true) {
@@ -360,8 +410,8 @@ export async function deleteFile(repoPath: string, message: string, token: strin
   return adminService.deleteFile(repoPath, message, token, branch);
 }
 
-export async function listFilesByPrefix(prefix: string, token: string, branch: string) {
-  return adminService.listFilesByPrefix(prefix, token, branch);
+export async function listFilesByPrefix(prefix: string, token: string, branch: string, allowReadonlyFallback = true) {
+  return adminService.listFilesByPrefix(prefix, token, branch, allowReadonlyFallback);
 }
 
 export async function listBlogMarkdownEntries(token: string, branch: string) {

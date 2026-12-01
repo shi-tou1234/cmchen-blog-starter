@@ -77,7 +77,6 @@ const tabs = [
     const sidebar = document.getElementById('admin-sidebar');
     const adminPanel = document.getElementById('admin-panel');
     const logoutBtn = document.getElementById('admin-logout-btn');
-    const isLoggedIn = sessionStorage.getItem('cmchen_admin_ok') === '1';
 
     function showAdminPanel() {
       sidebar?.classList.remove('hidden');
@@ -91,26 +90,14 @@ const tabs = [
       document.getElementById('login-section-wrap')?.classList.remove('hidden');
     }
 
-    if (isLoggedIn) {
-      showAdminPanel();
-    }
-
-    // 监听 admin-panel 的显隐变化（unlockPanel 会操作它的 hidden class）
-    if (adminPanel) {
-      const observer = new MutationObserver(() => {
-        if (!adminPanel.classList.contains('hidden')) {
-          showAdminPanel();
-        }
-      });
-      observer.observe(adminPanel, { attributes: true, attributeFilter: ['class'] });
-    }
-
     // Tab 切换
     const tabBtns = sidebar?.querySelectorAll('.admin-tab-btn');
     tabBtns?.forEach((btn) => {
       btn.addEventListener('click', () => {
         const tabId = btn.getAttribute('data-tab');
         if (!tabId) return;
+        // 离开编辑器页签前让后台立即落盘当前草稿
+        document.dispatchEvent(new Event('admin:tab-change'));
 
         tabBtns.forEach((b) => b.setAttribute('aria-selected', 'false'));
         btn.setAttribute('aria-selected', 'true');

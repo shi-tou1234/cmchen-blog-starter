@@ -48,7 +48,7 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
       pdfjs-dist:
-        specifier: ^5.4.29
+        specifier: ^5.4.296
         version: 5.4.624
       rehype-components:
         specifier: ^0.3.0

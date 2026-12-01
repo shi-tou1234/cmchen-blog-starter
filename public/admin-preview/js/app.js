@@ -7,7 +7,20 @@ var currentTheme = 'light';
 var autoSaveTimer = null;
 var isInitialized = false;
 var currentViewMode = 'preview';
-var adminReturnUrl = null;
+var adminPreviewSessionId = '';
+var hasPreviewSession = false;
+
+function previewContentKey() {
+    return adminPreviewSessionId ? 'markdown-preview-content:' + adminPreviewSessionId : 'markdown-preview-content';
+}
+
+function previewDraftKey(sessionId) {
+    return 'cmchen_admin_preview_draft:' + sessionId;
+}
+
+function previewResultKey(sessionId) {
+    return 'cmchen_admin_preview_result:' + sessionId;
+}
 
 function checkDependencies() {
     var deps = {
@@ -33,7 +46,8 @@ function init() {
     }
 
     // embed 模式：后台实时预览用，隐藏编辑器 UI，仅显示预览区，通过 postMessage 接收内容
-    var isEmbed = new URLSearchParams(window.location.search).get('embed') === '1';
+    var params = new URLSearchParams(window.location.search);
+    var isEmbed = params.get('embed') === '1';
 
     editor = document.getElementById('editor');
     preview = document.getElementById('preview');
@@ -61,14 +75,14 @@ function init() {
         if (toolbar) toolbar.style.display = 'none';
         if (editorPane) editorPane.style.display = 'none';
         document.body.classList.add('embed-mode');
-        // 监听后台推送的预览内容
-                window.addEventListener('message', function(ev) {
-            var data = ev.data || {};
-            if (data.type === 'admin-preview-update' && typeof data.content === 'string') {
-                editor.value = data.content;
-                updatePreview();
-            }
-            if (data.theme && (data.theme === 'light' || data.theme === 'dark')) {
+        // 仅接受同源后台父窗口推送的预览内容。
+        window.addEventListener('message', function(ev) {
+            if (window.parent === window || ev.source !== window.parent || ev.origin !== window.location.origin) return;
+            var data = ev.data;
+            if (!data || data.type !== 'admin-preview-update' || typeof data.content !== 'string') return;
+            editor.value = data.content;
+            updatePreview();
+            if (data.theme === 'light' || data.theme === 'dark') {
                 setTheme(data.theme);
             }
         });
@@ -90,42 +104,48 @@ function init() {
     }
     
     try {
-        currentTheme = localStorage.getItem('markdown-preview-theme') || 'light';
-    } catch (e) {}
-    
+        var storedTheme = localStorage.getItem('markdown-preview-theme');
+        var inheritedTheme = null;
+        try {
+            if (window.opener && !window.opener.closed) {
+                inheritedTheme = window.opener.document.documentElement.getAttribute('data-theme');
+            }
+        } catch (e) {}
+        if (storedTheme === 'dark' || storedTheme === 'light') {
+            currentTheme = storedTheme;
+        } else if (inheritedTheme === 'dark' || inheritedTheme === 'light') {
+            currentTheme = inheritedTheme;
+        } else {
+            currentTheme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+    } catch (e) {
+        currentTheme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+
     setTheme(currentTheme);
     
-    var loadedFromAdmin = false;
+    adminPreviewSessionId = params.get('session') || '';
+    var savedContent = null;
     try {
-        var draftRaw = localStorage.getItem('cmchen_admin_preview_draft');
-        if (draftRaw) {
-            var draft = JSON.parse(draftRaw);
-            if (draft && draft.content) {
-                editor.value = draft.content;
-                adminReturnUrl = draft.returnUrl || null;
-                loadedFromAdmin = true;
+        if (adminPreviewSessionId) {
+            var draft = JSON.parse(localStorage.getItem(previewDraftKey(adminPreviewSessionId)) || 'null');
+            if (draft && draft.sessionId === adminPreviewSessionId && typeof draft.content === 'string') {
+                hasPreviewSession = true;
+                savedContent = draft.content;
             }
         }
+        var storedContent = localStorage.getItem(previewContentKey());
+        if (storedContent !== null) savedContent = storedContent;
     } catch (e) {}
-    
-    if (!loadedFromAdmin) {
-        var savedContent = '';
-        try {
-            savedContent = localStorage.getItem('markdown-preview-content') || '';
-        } catch (e) {}
-        editor.value = savedContent || defaultContent;
-    } else {
-        try {
-            localStorage.removeItem('cmchen_admin_preview_draft');
-        } catch (e) {}
-    }
+    // 会话失效时保持隔离，不读取独立预览器的内容或示例。
+    editor.value = savedContent !== null ? savedContent : (adminPreviewSessionId ? '' : defaultContent);
     
     updatePreview();
     updateWordCount();
     bindEvents();
     lockBodyScroll();
     
-    if (loadedFromAdmin && returnToAdminBtn) {
+    if (hasPreviewSession && returnToAdminBtn) {
         returnToAdminBtn.style.display = 'flex';
     }
     
@@ -144,6 +164,9 @@ function bindEvents() {
         updatePreview();
         updateWordCount();
         scheduleAutoSave();
+    });
+    window.addEventListener('pagehide', function() {
+        if (autoSaveTimer !== null) saveToStorage();
     });
 
     editor.addEventListener('select', syncSelectionHighlightFromEditor);
@@ -798,10 +821,12 @@ function scheduleAutoSave() {
 }
 
 function saveToStorage() {
+    if (autoSaveTimer !== null) clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    if (!editor) return;
     try {
-        if (editor) {
-            localStorage.setItem('markdown-preview-content', editor.value);
-        }
+        if (adminPreviewSessionId && (!hasPreviewSession || localStorage.getItem(previewDraftKey(adminPreviewSessionId)) === null)) return;
+        localStorage.setItem(previewContentKey(), editor.value);
     } catch (e) {}
 }
 
@@ -1007,45 +1032,21 @@ function exportMarkdown() {
 }
 
 function returnToAdmin() {
-    if (!editor) return;
-    
-    var content = editor.value;
-    if (!content) {
-        alert('没有内容可回填！');
-        return;
-    }
-    
+    if (!editor || !hasPreviewSession) return;
+
     try {
-        localStorage.setItem('cmchen_admin_preview_result', JSON.stringify({
-            content: content,
+        if (localStorage.getItem(previewDraftKey(adminPreviewSessionId)) === null) {
+            alert('本次预览会话已结束，请复制或导出当前内容后，从后台重新打开预览。');
+            return;
+        }
+        saveToStorage();
+        localStorage.setItem(previewResultKey(adminPreviewSessionId), JSON.stringify({
+            content: editor.value,
+            sessionId: adminPreviewSessionId,
             updatedAt: Date.now()
         }));
-        localStorage.setItem('markdown-preview-content', content);
-        
-        alert('内容已回填到后台，请返回后台页面点击「从预览回填」。');
-        
-        if (adminReturnUrl) {
-            // 只允许相对路径或同源 URL，防止开放重定向
-            if (/^\/[^/]/.test(adminReturnUrl) || /^https?:\/\//.test(adminReturnUrl) === false && adminReturnUrl.indexOf('//') !== 0) {
-                window.location.href = adminReturnUrl;
-            } else {
-                // 绝对 URL 需校验同源
-                try {
-                    var target = new URL(adminReturnUrl, window.location.origin);
-                    if (target.origin === window.location.origin) {
-                        window.location.href = adminReturnUrl;
-                    } else {
-                        console.warn('[admin-preview] 拒绝跳转到外部地址:', adminReturnUrl);
-                        window.close();
-                    }
-                } catch (e) {
-                    console.warn('[admin-preview] 无效的返回地址:', adminReturnUrl);
-                    window.close();
-                }
-            }
-        } else {
-            window.close();
-        }
+        alert('预览结果已保存。请切回打开此预览的后台标签页，再点击「从预览回填」。');
+        window.close();
     } catch (error) {
         console.error('回填失败:', error);
         alert('回填失败: ' + error.message);

@@ -61,11 +61,11 @@ const fakeResult: SearchResult[] = [
   }
 ]
 ---
-<div id="search-modal" class="fixed inset-0 z-[var(--z-search)] opacity-0 pointer-events-none anim-fade-out" role="dialog" aria-modal="true" aria-labelledby="search-dialog-title" aria-hidden="true">
-  <div class="absolute inset-0 modal-backdrop opacity-0" aria-hidden="true"></div>
+<div id="search-modal" class="search-modal fixed inset-0 z-[var(--z-search)]" role="dialog" aria-modal="true" aria-labelledby="search-dialog-title" aria-hidden="true" hidden inert>
+  <div class="absolute inset-0 modal-backdrop" aria-hidden="true"></div>
 
   <div class="search-modal-shell fixed inset-0 flex items-start justify-center p-4 pt-[25vh]">
-    <div class="search-modal-content bg-[var(--bg-color)] rounded-xl shadow-xl w-full max-w-2xl border border-[var(--border-color)] overflow-hidden scale-80 transition-all duration-300 opacity-0 flex flex-col max-h-[40vh]">
+    <div class="search-modal-content bg-[var(--bg-color)] rounded-xl shadow-xl w-full max-w-2xl border border-[var(--border-color)] overflow-hidden flex flex-col max-h-[40vh]">
       <h2 id="search-dialog-title" class="sr-only">{t("search.placeholder")}</h2>
       <div class="flex items-center p-4 border-b border-[var(--border-color)]">
         <div class="search-modal-input-wrap relative flex items-center flex-1">
@@ -73,8 +73,9 @@ const fakeResult: SearchResult[] = [
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
           </svg>
           <input 
-            type="text" 
+            type="text"
             id="search-input"
+            aria-label="搜索文章"
             placeholder={t("search.placeholder")+"..."}
             class="search-modal-input w-full bg-transparent border border-[var(--border-color)] rounded-full py-3 pl-10 pr-4 text-[var(--text-color)] outline-none transition-all duration-300"
             autocomplete="off"
@@ -100,23 +101,17 @@ const fakeResult: SearchResult[] = [
 </div>
 
 <script>
-import { lockBodyScroll } from "../../utils/modal";
+import { createModalController, hasOpenModal } from "../../utils/modal";
 
 function initSearchModal() {
   const searchButton = document.getElementById('search-button');
   const searchModal = document.getElementById('search-modal');
-  const closeSearch = document.getElementById('close-search');
   const searchInput = document.getElementById('search-input');
-  const modalBackdrop = searchModal?.firstElementChild;
   const modalContent = searchModal?.querySelector('.search-modal-content');
 
-  if (!searchButton || !searchModal) return;
+  if (!(searchButton instanceof HTMLElement) || !(searchModal instanceof HTMLElement)) return;
   if (searchModal.dataset.bound === 'true') return;
   searchModal.dataset.bound = 'true';
-
-  let previousFocusedElement: HTMLElement | null = null;
-
-  const isModalOpen = () => !searchModal.classList.contains('opacity-0');
 
   // 移动端键盘弹出时 visualViewport 会缩小（layout viewport 与 vh 不变），
   // 面板的贴顶位置与限高依赖这两个变量，否则底部内容会被键盘盖住
@@ -141,19 +136,6 @@ function initSearchModal() {
   }
   syncSearchViewport();
 
-  const getFocusableElements = () => {
-    if (!modalContent) return [];
-    return Array.from(
-      modalContent.querySelectorAll('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
-    );
-  };
-
-  const shouldIgnoreShortcut = (target: EventTarget | null) => {
-    if (!target) return false;
-    const tag = (target as Element).tagName;
-    return (target as HTMLElement).isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-  };
-
   // 移动端浮动按钮层级高于搜索浮层，不收起会压住面板右上角、挡掉结果行的点击
   const setFabHidden = (hidden: boolean) => {
     const fab = document.getElementById('mobile-fab');
@@ -166,89 +148,50 @@ function initSearchModal() {
     fab.classList.toggle('is-search-open', hidden);
   };
 
-  const openModal = () => {
-    // 用户首次打开搜索面板时按需加载 pagefind 索引
-    (window as any).__loadPagefindNow?.();
-    syncSearchViewport();
-    setFabHidden(true);
-    previousFocusedElement = document.activeElement as HTMLElement | null;
-    lockBodyScroll(true);
-    searchModal.classList.remove('opacity-0', 'pointer-events-none');
-    searchModal.setAttribute('aria-hidden', 'false');
-    void searchModal.offsetHeight; // 强制回流，确保过渡动画生效
-    requestAnimationFrame(() => {
-      modalBackdrop?.classList.remove('opacity-0');
-      modalBackdrop?.classList.add('show');
-      modalContent?.classList.remove('scale-80', 'opacity-0');
-      modalContent?.classList.add('scale-100');
-    });
-    setTimeout(() => searchInput?.focus({ preventScroll: true }), 300);
-    (window as any).__renderSearchRecommendations?.();
-  };
-
-  const closeModal = () => {
-    lockBodyScroll(false);
-    setFabHidden(false);
-    requestAnimationFrame(() => {
-      modalBackdrop?.classList.add('opacity-0');
-      modalBackdrop?.classList.remove('show');
-      modalContent?.classList.add('scale-80', 'opacity-0');
-      modalContent?.classList.remove('scale-100');
-    });
-    setTimeout(() => {
-      searchModal.classList.add('opacity-0', 'pointer-events-none');
-      searchModal.setAttribute('aria-hidden', 'true');
-      if (previousFocusedElement instanceof HTMLElement) {
-        previousFocusedElement.focus();
-      }
-    }, 300);
-  };
-
-  searchButton.addEventListener('click', openModal);
-  closeSearch?.addEventListener('click', closeModal);
-  (window as any).__closeSearchModal = closeModal;
-  searchModal.addEventListener('click', (e) => {
-    if (!modalContent?.contains(e.target as Node)) closeModal();
+  const controller = createModalController(searchModal, {
+    scrollLockKey: 'search',
+    initialFocus: () => searchInput instanceof HTMLInputElement ? searchInput : null,
+    onOpen: () => {
+      // 首次打开搜索面板时按需加载 pagefind 索引
+      (window as any).__loadPagefindNow?.();
+      syncSearchViewport();
+      setFabHidden(true);
+      (window as any).__renderSearchRecommendations?.();
+    },
+    onClose: () => setFabHidden(false),
   });
+
+  searchButton.addEventListener('click', () => controller.open(searchButton));
+  document.getElementById('close-search')?.addEventListener('click', () => controller.close());
+  // 这里只负责识别「点到了面板外」，关闭按钮由上面的监听处理
+  searchModal.addEventListener('click', (e) => {
+    if (e.target instanceof Node && !modalContent?.contains(e.target)) controller.close();
+  });
+  (window as any).__closeSearchModal = () => controller.close();
+  (window as any).__openSearchModal = (trigger?: HTMLElement) => controller.open(trigger ?? searchButton);
+
+  const shouldIgnoreShortcut = (target: EventTarget | null) => {
+    if (!target) return false;
+    const tag = (target as Element).tagName;
+    return (target as HTMLElement).isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  };
+
   const oldKeydownHandler = (window as any).__searchModalKeydownHandler;
   if (oldKeydownHandler) {
     document.removeEventListener('keydown', oldKeydownHandler);
   }
 
   const handleKeydown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && isModalOpen()) {
-      closeModal();
-      return;
-    }
-
-    if (isModalOpen() && e.key === 'Tab') {
-      const focusableElements = getFocusableElements();
-      if (focusableElements.length === 0) return;
-
-      const firstElement = focusableElements[0] as HTMLElement;
-      const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement;
-      const active = document.activeElement as HTMLElement | null;
-
-      if (e.shiftKey && active === firstElement) {
-        e.preventDefault();
-        lastElement.focus();
-      } else if (!e.shiftKey && active === lastElement) {
-        e.preventDefault();
-        firstElement.focus();
-      }
-      return;
-    }
-
+    if (hasOpenModal()) return; // 其它弹层开着时不抢快捷键
     const target = e.target;
-    if (!isModalOpen() && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.key === '/' && !shouldIgnoreShortcut(target)) {
+    if (!e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.key === '/' && !shouldIgnoreShortcut(target)) {
       e.preventDefault();
-      openModal();
+      controller.open(document.activeElement instanceof HTMLElement ? document.activeElement : searchButton);
       return;
     }
-
-    if (!isModalOpen() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      openModal();
+      controller.open(document.activeElement instanceof HTMLElement ? document.activeElement : searchButton);
     }
   };
 
@@ -262,40 +205,44 @@ document.addEventListener('astro:after-swap', initSearchModal);
 
 
 <style>
-  @keyframes backdropFadeIn {
-    0% {
-      opacity: 0;
-      backdrop-filter: blur(0px);
-    }
-    100% {
-      opacity: 1;
-      backdrop-filter: blur(2px);
-    }
+  /* 可见性由 controller 统一管：hidden 属性 + is-open 类。
+     关闭时立刻 inert + pointer-events:none，退场只播 CSS，不靠延时回调改状态。 */
+  .search-modal {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease-out;
   }
-  
-  @keyframes backdropFadeOut {
-    0% {
-      opacity: 1;
-      backdrop-filter: blur(2px);
-    }
-    100% {
-      opacity: 0;
-      backdrop-filter: blur(0px);
-    }
+
+  .search-modal.is-open {
+    opacity: 1;
+    pointer-events: auto;
   }
-  
+
   .modal-backdrop {
     background-color: rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(0px);
-    transition: opacity 0.3s ease-out;
+    opacity: 0;
+    transition: opacity 140ms ease-out;
   }
-  
-  .modal-backdrop.show {
-    animation: backdropFadeIn 0.3s ease-out forwards;
+
+  .search-modal.is-open .modal-backdrop {
+    opacity: 1;
   }
-  
-  .modal-backdrop:not(.show) {
-    animation: backdropFadeOut 0.3s ease-out forwards;
+
+  .search-modal-content {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+    transition: opacity 180ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .search-modal.is-open .search-modal-content {
+    opacity: 1;
+    transform: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .search-modal-content {
+      transform: none;
+    }
   }
   
   #search-input::-webkit-input-placeholder {
@@ -339,18 +286,23 @@ document.addEventListener('astro:after-swap', initSearchModal);
 
 <script define:vars={{ fakeResult, translations, archivesUrl, searchHistoryKey, searchRecommendationsTitle, searchRecentLabel, searchHotLabel, searchClearLabel, searchEmptyHistoryLabel, hotSearches, isDevBuild, maxResults }}>
 let searchRequestId = 0;
+let lastRenderedQuery = '';
 window.__searchDebounceTimer = null;
 
-function renderSearchStatus(message, extraClass = '') {
+function renderSearchStatus(message, extraClass = '', actionHtml = '', query = readSearchQuery()) {
   const searchResults = document.getElementById('search-results');
-  if (!searchResults) return;
+  if (!searchResults || !searchResults.isConnected) return;
 
+  const scrollTop = lastRenderedQuery === query ? searchResults.scrollTop : 0;
+  lastRenderedQuery = query;
   const className = extraClass ? ` ${extraClass}` : '';
   searchResults.innerHTML = `
     <div class="p-8 text-center text-[var(--cover-subtitle-color)]${className}">
       <p>${message}</p>
+      ${actionHtml}
     </div>
   `;
+  searchResults.scrollTop = scrollTop;
 }
 
 function escapeHtml(text) {
@@ -462,12 +414,15 @@ function runScheduledSearch() {
   if (query.length > 0) {
     performSearch(query);
   } else {
+    searchRequestId += 1;
     renderSearchRecommendations();
     renderSearchStatus(translations.placeholder);
   }
 }
 
 function scheduleSearch(delay = searchDebounceMs) {
+  // 输入一变就作废旧请求，避免防抖等待期间旧结果覆盖新关键词
+  searchRequestId += 1;
   clearTimeout(window.__searchDebounceTimer);
   window.__searchDebounceTimer = setTimeout(() => {
     window.__searchDebounceTimer = null;
@@ -475,11 +430,18 @@ function scheduleSearch(delay = searchDebounceMs) {
   }, delay);
 }
 
+function isCurrentSearch(requestId, query) {
+  return requestId === searchRequestId && readSearchQuery() === query;
+}
+
 function initPagefindSearch() {
   const searchInput = document.getElementById('search-input');
   const searchResults = document.getElementById('search-results');
   
   if (!searchInput || !searchResults) return;
+
+  // 换页后先作废上一页仍在飞的请求，防止它写进新页面的结果容器
+  searchRequestId += 1;
 
   // 避免重复绑定
   if (searchInput.dataset.bound === 'true') return;
@@ -505,6 +467,16 @@ function initPagefindSearch() {
   // 输入法选词结束（组合期的 input 已被跳过）后补一次搜索
   searchInput.addEventListener('compositionend', () => scheduleSearch());
 
+  // 失败状态里的重试按钮与输入框、键盘共用同一条搜索路径
+  searchResults.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('[data-search-retry]')) {
+      event.preventDefault();
+      clearTimeout(window.__searchDebounceTimer);
+      window.__searchDebounceTimer = null;
+      runScheduledSearch();
+    }
+  });
+
   // 回车立即搜，不等防抖（移动端软键盘的“搜索”键同样走这里）
   searchInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -519,60 +491,74 @@ async function performSearch(query) {
   const requestId = ++searchRequestId;
   saveSearchHistory(query);
   document.getElementById('search-recommendations')?.classList.add('hidden');
-  renderSearchStatus(translations.searching);
+  renderSearchStatus(translations.searching, '', '', query);
 
   if (isDevBuild) {
     // dev 环境没有 pagefind 索引，用占位结果演示界面
-    if (requestId !== searchRequestId) return;
-    displayResults(fakeResult);
+    if (!isCurrentSearch(requestId, query)) return;
+    displayResults(fakeResult, fakeResult.length, query);
     return;
   }
 
   // 首次搜索时索引可能还在按需加载：等它就绪，别当成搜不到
   const pagefindReady = window.__loadPagefindNow ? await window.__loadPagefindNow() : false;
-  if (requestId !== searchRequestId) return;
+  if (!isCurrentSearch(requestId, query)) return;
 
   if (!pagefindReady || !window.pagefind) {
-    renderSearchStatus('搜索索引加载失败，请检查网络后重试');
+    renderSearchStatus(
+      '搜索暂时不可用 · 索引未就绪',
+      '',
+      `<button type="button" data-search-retry class="search-suggestion-chip mt-3">重试</button>`,
+      query,
+    );
     return;
   }
 
   try {
     const searchResultsData = await window.pagefind.search(query);
-    if (requestId !== searchRequestId) return;
+    if (!isCurrentSearch(requestId, query)) return;
 
     // pagefind 每个结果的片段都要单独取一次网络请求，
     // 并发取完再渲染，比逐个 await 快得多（结果多时差距尤其明显）
     const matched = searchResultsData.results.slice(0, maxResults);
     const datas = await Promise.all(matched.map((result) => result.data()));
-    if (requestId !== searchRequestId) return;
+    if (!isCurrentSearch(requestId, query)) return;
 
     displayResults(datas.map((data) => ({
       url: data.url,
       meta: { title: data.meta.title },
       excerpt: data.excerpt
-    })), searchResultsData.results.length);
+    })), searchResultsData.results.length, query);
   } catch (error) {
-    if (requestId !== searchRequestId) return;
+    if (!isCurrentSearch(requestId, query)) return;
     console.error('Search failed:', error);
-    renderSearchStatus(translations.error, ' text-red-500');
+    renderSearchStatus(
+      '搜索暂时不可用 · 请重试',
+      ' text-red-500',
+      `<button type="button" data-search-retry class="search-suggestion-chip mt-3">重试</button>`,
+      query,
+    );
   }
 }
 
-function displayResults(results, totalCount = results.length) {
+function displayResults(results, totalCount = results.length, query = readSearchQuery()) {
   const searchResults = document.getElementById('search-results');
-  if (!searchResults) return;
+  if (!searchResults || !searchResults.isConnected) return;
+
+  const scrollTop = lastRenderedQuery === query ? searchResults.scrollTop : 0;
+  lastRenderedQuery = query;
 
   if (results.length === 0) {
     searchResults.innerHTML = `
       <div class="p-8 text-center text-[var(--cover-subtitle-color)]">
-        <p class="text-base font-semibold text-[var(--text-color)]/85 mb-2">${translations.noresult}</p>
+        <p class="text-base font-semibold text-[var(--text-color)]/85 mb-2">没有找到“${escapeHtml(query)}”</p>
         <p class="text-sm mb-4">${translations.noresultHint}</p>
         <div class="flex items-center justify-center gap-2">
           <a href="${archivesUrl}" class="search-suggestion-chip no-underline" data-search-close>${translations.browseArchives}</a>
         </div>
       </div>
     `;
+    searchResults.scrollTop = scrollTop;
     return;
   }
 
@@ -589,11 +575,12 @@ function displayResults(results, totalCount = results.length) {
       共 ${totalCount} 条结果，仅显示前 ${results.length} 条
     </div>
   ` : '');
+  searchResults.scrollTop = scrollTop;
 }
 
 // ========== 初始化逻辑 ==========
 document.addEventListener('pagefindready', () => {
-  // console.log('Pagefind is ready');
+  // 索引就绪后无需额外操作，搜索会在需要时直接使用
 });
 document.addEventListener('pagefindloaderror', () => {
   console.log('Pagefind failed to load, search functionality will not work');

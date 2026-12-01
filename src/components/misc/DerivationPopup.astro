@@ -126,7 +126,14 @@ import "../../styles/motion.css"
       formula.setAttribute('tabindex', '0');
       formula.setAttribute('role', 'button');
       formula.setAttribute('aria-expanded', 'false');
-      formula.setAttribute('aria-label', '悬停或点击查看推导');
+      formula.setAttribute('aria-label', '悬停、点击或按回车查看推导');
+
+      // div 上的 role=button 不会自带键盘激活，这里补上 Enter / Space
+      formula.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        formula.click();
+      });
 
       let hoverTimer: number | undefined;
 

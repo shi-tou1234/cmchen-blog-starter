@@ -14,6 +14,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+build.log
 
 # environment variables
 .env
@@ -31,6 +32,7 @@ pnpm-debug.log*
 # TRAE IDE 临时文件
 .trae/
 .mimosa/
+.workbuddy/
 
 # electron 打包产物
 release/

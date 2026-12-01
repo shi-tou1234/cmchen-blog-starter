@@ -40,7 +40,6 @@ type ServiceOptions = {
   securityPath: string;
   securityUrl: string;
   apiBaseUrl?: string;
-  fallbackSecurityConfig?: SecurityConfig;
 };
 
 // ====== Error Class ======
@@ -75,13 +74,20 @@ export class GitHubApiError extends Error {
 // PBKDF2 迭代次数：OWASP 2023 建议 PBKDF2-SHA256 至少 600,000 次
 const PBKDF2_ITERATIONS = 600000;
 
-// 加载失败时不回退到任何默认密码——直接禁用登录，防止默认密码被利用
-const NULL_SECURITY: SecurityConfig = {
-  algorithm: "PBKDF2-SHA256",
-  iterations: PBKDF2_ITERATIONS,
-  salt: "",
-  hash: "",
-};
+function readSecurityConfig(value: unknown): SecurityConfig {
+  if (!value || typeof value !== "object") throw new Error("安全配置格式无效");
+  const { algorithm, iterations, salt, hash } = value as Partial<SecurityConfig>;
+  if (algorithm !== "PBKDF2-SHA256" || typeof iterations !== "number" ||
+      !Number.isSafeInteger(iterations) || iterations <= 0 ||
+      typeof salt !== "string" || typeof hash !== "string" || Boolean(salt) !== Boolean(hash)) {
+    throw new Error("安全配置格式无效");
+  }
+  // 空盐和空哈希是初始化模板明确声明的状态。
+  if (salt && (atob(salt).length === 0 || atob(hash).length !== 32)) {
+    throw new Error("密码哈希格式无效");
+  }
+  return { algorithm, iterations, salt, hash };
+}
 
 // ====== Base64 & Crypto Helpers ======
 
@@ -360,9 +366,7 @@ export class AdminService {
   private readonly securityPath: string;
   private readonly securityUrl: string;
   private apiBase: string;
-  private readonly fallbackSecurity: SecurityConfig;
-  private security: SecurityConfig;
-  private securityOutdated = false;
+  private security: SecurityConfig | null = null;
 
   constructor(opts: ServiceOptions) {
     this.owner = opts.repoOwner;
@@ -373,9 +377,6 @@ export class AdminService {
       /\/+$/,
       "",
     );
-    this.fallbackSecurity =
-      opts.fallbackSecurityConfig || NULL_SECURITY;
-    this.security = this.fallbackSecurity;
   }
 
   /** 动态切换 API 基础 URL（用于代理切换） */
@@ -484,30 +485,25 @@ export class AdminService {
 
   async loadSecurityConfig(): Promise<void> {
     try {
-      const response = await fetch(`${this.securityUrl}?t=${Date.now()}`);
-      if (!response.ok) throw new Error("fetch failed");
-      const json = await response.json();
-      if (!json?.salt || !json?.hash || !json?.iterations)
-        throw new Error("invalid config");
-      this.security = json;
-      // 旧配置迭代次数偏低（如 180k < 600k），提示用户改密升级
-      this.securityOutdated = Number(json.iterations) < PBKDF2_ITERATIONS;
-    } catch (err) {
-      console.warn("[admin] 安全配置加载失败，登录已禁用（不会回退到任何默认密码）：", err);
-      this.security = this.fallbackSecurity;
+      const response = await fetch(this.securityUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error("无法读取安全配置");
+      this.security = readSecurityConfig(await response.json());
+    } catch (error) {
+      this.security = null;
+      console.warn("[admin] 无法加载安全配置：", error);
     }
   }
 
-  /** 是否已设置后台密码（admin-security.json 中存在 salt/hash） */
-  hasPassword(): boolean {
-    return !!(this.security.salt && this.security.hash);
+  getSecurityState(): "configured" | "unconfigured" | "unavailable" {
+    if (!this.security) return "unavailable";
+    return this.security.hash ? "configured" : "unconfigured";
   }
 
   async verifyPassword(password: string): Promise<boolean> {
-    // 未设置密码时直接放行（默认无密码，进入后台后可再设置）
-    if (!this.hasPassword()) {
-      console.warn("[admin] 未设置后台密码，登录直接放行");
-      return true;
+    // 安全配置未加载（salt/hash 为空）时直接拒绝登录，不回退到默认密码
+    if (!this.security?.salt || !this.security.hash) {
+      console.warn("[admin] 安全配置未加载，登录已禁用");
+      return false;
     }
     const hashed = await hashPassword(
       password,
@@ -519,23 +515,31 @@ export class AdminService {
 
   /** 供会话凭据派生使用（SEC-2）：返回当前盐与迭代次数 */
   getSecurityParams(): { salt: string; iterations: number } | null {
-    if (!this.security.salt || !this.security.hash) return null;
+    if (!this.security?.salt || !this.security.hash) return null;
     return { salt: this.security.salt, iterations: this.security.iterations };
   }
 
   /** 当前哈希迭代次数低于推荐值（旧配置），应提示用户改一次密码完成升级 */
   isSecurityOutdated(): boolean {
-    return this.securityOutdated;
+    return Boolean(this.security?.hash && this.security.iterations < PBKDF2_ITERATIONS);
   }
 
   async changePassword(input: ChangePasswordInput): Promise<SecurityConfig> {
-    // 尚未设置过密码时无需校验当前密码，直接设置首个密码
-    if (this.hasPassword()) {
-      const oldPassed = await this.verifyPassword(input.oldPassword);
-      if (!oldPassed) throw new Error("当前密码不正确");
+    const state = this.getSecurityState();
+    if (state === "unavailable") throw new Error("无法读取安全配置，请刷新后重试");
+    if (input.newPassword.trim().length < 6) throw new Error("新密码至少 6 位");
+
+    // 修改前读取目标分支的当前版本，GitHub 用该 SHA 拒绝并发覆盖。
+    const remote = await this.getFileMeta(this.securityPath, input.token, input.branch, false);
+    if (!remote?.sha) throw new Error("目标分支缺少安全配置");
+    const current = readSecurityConfig(JSON.parse(decodeFileContent(remote.content)));
+    if (state === "unconfigured" && current.hash) {
+      throw new Error("远端已配置密码，请等待部署并刷新后登录");
     }
-    if (input.newPassword.trim().length < 6)
-      throw new Error("新密码至少 6 位");
+    if (state === "configured" &&
+        (!current.hash || await hashPassword(input.oldPassword, current.salt, current.iterations) !== current.hash)) {
+      throw new Error("当前密码不正确");
+    }
 
     const saltBytes = new Uint8Array(16);
     crypto.getRandomValues(saltBytes);
@@ -547,13 +551,15 @@ export class AdminService {
       hash: await hashPassword(input.newPassword.trim(), salt, PBKDF2_ITERATIONS),
     };
 
-    await this.upsertFile(
-      this.securityPath,
-      `${JSON.stringify(nextSecurity, null, 2)}\n`,
-      "admin: update password hash",
-      input.token,
-      input.branch,
-    );
+    await this.githubRequest(this.contentsApiPath(this.securityPath), input.token, {
+      method: "PUT",
+      body: JSON.stringify({
+        message: "admin: update password hash",
+        content: utf8ToBase64(JSON.stringify(nextSecurity, null, 2) + "\n"),
+        branch: input.branch,
+        sha: remote.sha,
+      }),
+    });
 
     this.security = nextSecurity;
     return nextSecurity;
@@ -625,6 +631,19 @@ export class AdminService {
     }
   }
 
+  /** null 只允许创建；已有文章只能更新编辑器已读取的版本。 */
+  async savePostVersion(filePath: string, content: string, message: string, token: string, branch: string, expectedSha: string | null): Promise<string | undefined> {
+    const current = await this.getFileSha(filePath, token, branch);
+    if ((current ?? null) !== expectedSha) {
+      throw new Error(expectedSha ? "远端文章版本已变化，请重新载入核对" : "目标路径已有文章，请改名或明确载入该文章后编辑");
+    }
+    const response = await this.githubRequest(this.contentsApiPath(filePath), token, {
+      method: "PUT",
+      body: JSON.stringify({ message, content: utf8ToBase64(content), branch, ...(expectedSha ? { sha: expectedSha } : {}) }),
+    });
+    return typeof response?.content?.sha === "string" ? response.content.sha : undefined;
+  }
+
   /**
    * 上传二进制文件（content 已是 base64 编码）
    */
@@ -681,6 +700,71 @@ export class AdminService {
     return true;
   }
 
+  private async getBranchHead(branch: string, token: string): Promise<string> {
+    const ref = await this.githubRequest(
+      this.repoApiPath(`/git/ref/heads/${encodeURIComponent(branch)}?t=${Date.now()}`), token,
+    );
+    if (typeof ref?.object?.sha !== "string" || !ref.object.sha) throw new Error("无法读取分支最新提交");
+    return ref.object.sha;
+  }
+
+  async scanDeleteSnapshot(path: string, directory: boolean, token: string, branch: string) {
+    const commitSha = await this.getBranchHead(branch, token);
+    const commit = await this.githubRequest(this.repoApiPath(`/git/commits/${commitSha}`), token);
+    const baseTree = commit?.tree?.sha;
+    if (typeof baseTree !== "string" || !baseTree) throw new Error("无法读取待删除版本的目录树");
+    const tree = await this.githubRequest(this.repoApiPath(`/git/trees/${baseTree}?recursive=1`), token);
+    if (tree?.truncated !== false || !Array.isArray(tree.tree)) throw new Error("目录清单不完整，未执行删除");
+    const paths: string[] = [];
+    for (const item of tree.tree) {
+      if (typeof item?.path !== "string") throw new Error("目录清单格式异常，未执行删除");
+      if (!(directory ? item.path.startsWith(`${path}/`) : item.path === path) || item.type === "tree") continue;
+      if (item.type !== "blob") throw new Error("目标含不支持的条目，未执行删除");
+      paths.push(item.path);
+    }
+    return { branch, commitSha, baseTree, paths };
+  }
+
+  async deleteFilesBatch(
+    snapshot: Awaited<ReturnType<AdminService["scanDeleteSnapshot"]>>,
+    message: string,
+    token: string,
+    assertCurrent = () => {},
+  ): Promise<void> {
+    const { paths, branch, commitSha, baseTree } = snapshot;
+    const unique = [...new Set(paths)];
+    if (unique.length === 0) throw new Error("没有已确认的文件");
+    const validateHead = async () => {
+      if (await this.getBranchHead(branch, token) !== commitSha) {
+        throw new Error("分支提交已变化，请重新扫描并确认");
+      }
+    };
+    await validateHead();
+
+    const tree = await this.githubRequest(this.repoApiPath("/git/trees"), token, {
+      method: "POST",
+      body: JSON.stringify({
+        base_tree: baseTree,
+        tree: unique.map((path) => ({ path, mode: "100644", type: "blob", sha: null })),
+      }),
+    });
+    if (!tree?.sha) throw new Error("创建删除树失败");
+
+    const newCommit = await this.githubRequest(this.repoApiPath("/git/commits"), token, {
+      method: "POST",
+      body: JSON.stringify({ message, tree: tree.sha, parents: [commitSha] }),
+    });
+    if (!newCommit?.sha) throw new Error("创建删除提交失败");
+
+    await validateHead();
+    assertCurrent();
+    await this.githubRequest(
+      this.repoApiPath(`/git/refs/heads/${encodeURIComponent(branch)}`),
+      token,
+      { method: "PATCH", body: JSON.stringify({ sha: newCommit.sha, force: false }) },
+    );
+  }
+
   /**
    * 获取指定文件的 SHA（用于更新/删除）
    * @returns SHA 字符串，文件不存在时返回 undefined
@@ -718,6 +802,7 @@ export class AdminService {
     prefix: string,
     token: string,
     branch: string,
+    allowReadonlyFallback = true,
   ): Promise<string[]> {
     // 策略 1: Git Trees API
     try {
@@ -735,7 +820,8 @@ export class AdminService {
       console.warn("[admin] listFilesByPrefix: Contents API 失败，尝试 CDN:", err);
     }
 
-    // 策略 3: CDN
+    // 策略 3: CDN（只读兜底，可能陈旧；危险操作可关掉）
+    if (!allowReadonlyFallback) return [];
     return this.listByCdn(prefix, branch);
   }
 
@@ -749,6 +835,10 @@ export class AdminService {
       `/git/trees/${encodeURIComponent(branch)}?recursive=1`,
     );
     const tree = await this.githubRequest(apiPath, token);
+    // 危险操作不能用截断结果：部分清单会让删除只覆盖一部分文件。
+    if (tree?.truncated === true) {
+      throw new Error("目录树过大且结果被截断，无法安全确定删除范围");
+    }
     const items = Array.isArray(tree?.tree) ? tree.tree : [];
 
     return items
@@ -793,8 +883,11 @@ export class AdminService {
             queue.push(itemPath);
           }
         }
-      } catch {
-        continue;
+      } catch (error) {
+        if (files.length > 0) {
+          throw new Error(`递归扫描 ${currentPath} 失败，拒绝使用不完整清单：${String(error)}`);
+        }
+        throw error;
       }
     }
 

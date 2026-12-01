@@ -8,7 +8,17 @@ import headerContact from "@/data/header-contact";
 ---
 
 <div id="mobile-fab">
-  <div id="mobile-fab-items" class="mobile-fab-items" aria-label="快捷操作">
+  <button id="mobile-fab-trigger" type="button" aria-controls="mobile-fab-items" aria-expanded="false" aria-label="展开快捷操作">
+    <svg class="mobile-fab-ring" viewBox="0 0 48 48" aria-hidden="true">
+      <circle class="mobile-fab-ring__track" cx="24" cy="24" r="20" fill="none" stroke-width="2"></circle>
+      <circle id="mobile-fab-progress" cx="24" cy="24" r="20" fill="none" stroke-width="2" stroke-dasharray="0 125.7" stroke-linecap="round"></circle>
+    </svg>
+    <svg class="mobile-fab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14"/>
+    </svg>
+  </button>
+
+  <div id="mobile-fab-items" class="mobile-fab-items" aria-label="快捷操作" inert>
     <button type="button" class="mobile-fab-item" data-fab-action="search" title="搜索文章">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <span>搜索</span>
@@ -47,17 +57,7 @@ import headerContact from "@/data/header-contact";
     </button>
   </div>
 
-  <button id="mobile-fab-trigger" type="button" aria-expanded="false" aria-label="展开快捷操作">
-    <svg class="mobile-fab-ring" viewBox="0 0 48 48" aria-hidden="true">
-      <circle class="mobile-fab-ring__track" cx="24" cy="24" r="20" fill="none" stroke-width="2"></circle>
-      <circle id="mobile-fab-progress" cx="24" cy="24" r="20" fill="none" stroke-width="2" stroke-dasharray="0 125.7" stroke-linecap="round"></circle>
-    </svg>
-    <svg class="mobile-fab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-      <path d="M12 5v14M5 12h14"/>
-    </svg>
-  </button>
-
-  <div id="mobile-fab-toc" class="mobile-fab-toc" aria-label="文章目录">
+  <div id="mobile-fab-toc" class="mobile-fab-toc" aria-label="文章目录" inert>
     <div class="mobile-fab-toc__head">
       <span class="mobile-fab-toc__title">目录</span>
       <button id="mobile-fab-toc-close" type="button" class="mobile-fab-toc__close" aria-label="关闭目录">&times;</button>
@@ -67,6 +67,8 @@ import headerContact from "@/data/header-contact";
 </div>
 
 <script>
+import { getTocHeadings, scrollToTocHeading, getTocScrollOffset } from "../../utils/post-toc";
+
 function initMobileFab() {
   const fab = document.getElementById('mobile-fab');
   const trigger = document.getElementById('mobile-fab-trigger');
@@ -89,18 +91,18 @@ function initMobileFab() {
   let tocHeadings = [];
 
   const buildToc = () => {
-    const markdown = document.querySelector('.markdown-content');
-    if (!(markdown instanceof HTMLElement) || !(tocList instanceof HTMLElement)) return [];
-    const headings = Array.from(markdown.querySelectorAll('h2, h3')).filter((h) => (h.textContent || '').trim());
+    if (!(tocList instanceof HTMLElement)) return [];
+    const headings = getTocHeadings();
     tocList.innerHTML = '';
-    headings.forEach((heading, index) => {
+    headings.forEach((heading) => {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `mobile-fab-toc__item mobile-fab-toc__item--${heading.tagName === 'H3' ? 'sub' : 'main'}`;
-      btn.textContent = (heading.textContent || '').trim();
+      btn.className = `mobile-fab-toc__item mobile-fab-toc__item--${heading.level === 3 ? 'sub' : 'main'}`;
+      btn.textContent = heading.text;
+      btn.dataset.tocTarget = heading.id;
       btn.addEventListener('click', () => {
-        heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        scrollToTocHeading(heading.id);
         setTocOpen(false);
         setOpen(false);
       });
@@ -112,7 +114,11 @@ function initMobileFab() {
 
   const setTocOpen = (open: boolean) => {
     if (!(tocPanel instanceof HTMLElement)) return;
+    const restoreFocus = !open && tocPanel.contains(document.activeElement);
+    tocPanel.inert = !open;
     tocPanel.classList.toggle('is-open', open);
+    if (open) tocClose?.focus({ preventScroll: true });
+    else if (restoreFocus) trigger.focus({ preventScroll: true });
   };
 
   tocHeadings = buildToc();
@@ -124,8 +130,12 @@ function initMobileFab() {
     tocClose.addEventListener('click', () => setTocOpen(false));
   }
 
+  const items = fab.querySelector<HTMLElement>('#mobile-fab-items');
   const setOpen = (open: boolean) => {
+    const restoreFocus = !open && items?.contains(document.activeElement);
     fab.classList.toggle('is-active', open);
+    if (items) items.inert = !open;
+    if (restoreFocus) trigger.focus({ preventScroll: true });
     trigger.setAttribute('aria-expanded', String(open));
     trigger.setAttribute('aria-label', open ? '收起快捷操作' : '展开快捷操作');
   };
@@ -143,12 +153,19 @@ function initMobileFab() {
 
     const action = item.dataset.fabAction;
     if (action === 'search') {
-      // 代理桌面搜索按钮（移动端由其唤起搜索弹窗）
-      document.getElementById('search-button')?.click();
+      // 移动端把 FAB 触发按钮作为焦点归还点，避免归还到收起后面板里的隐藏项
+      const fabTrigger = document.getElementById('mobile-fab-trigger');
+      if (typeof (window as any).__openSearchModal === 'function') {
+        (window as any).__openSearchModal(fabTrigger ?? item);
+      } else {
+        document.getElementById('search-button')?.click();
+      }
     } else if (action === 'theme') {
       document.getElementById('themeToggle')?.click();
     } else if (action === 'guide') {
-      document.getElementById('blog-guide-open-btn')?.click();
+      const trigger = document.getElementById('mobile-fab-trigger');
+      const modal = document.getElementById('blog-guide-modal');
+      if (modal) modal.dispatchEvent(new CustomEvent('blog-guide:open', { detail: trigger }));
     } else if (action === 'email') {
       // 复制邮箱由 CopyEmail 的全局绑定处理，这里只负责收起面板
     } else if (action === 'fontsize') {
@@ -202,6 +219,24 @@ function initMobileFab() {
     const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
     const circumference = 2 * Math.PI * 20;
     progress.style.strokeDasharray = `${circumference * ratio} ${circumference}`;
+
+    // 回顶只在离开首屏且页面可滚时可用
+    setVisible('top', max > 24 && window.scrollY > 120);
+
+    // 目录当前章节与桌面侧栏共用标题数据
+    if (tocList instanceof HTMLElement && tocHeadings.length > 0) {
+      let activeId = tocHeadings[0].id;
+      const line = window.scrollY + getTocScrollOffset() + 24;
+      tocHeadings.forEach((heading) => {
+        if (heading.element.getBoundingClientRect().top + window.scrollY <= line) activeId = heading.id;
+      });
+      (tocList.querySelectorAll('[data-toc-target]') as NodeListOf<HTMLElement>).forEach((btn) => {
+        const isActive = btn.dataset.tocTarget === activeId;
+        btn.classList.toggle('is-active', isActive);
+        if (isActive) btn.setAttribute('aria-current', 'location');
+        else btn.removeAttribute('aria-current');
+      });
+    }
   };
 
   const oldScroll = (window as any).__mobileFabScrollHandler;
@@ -461,6 +496,12 @@ if (document.readyState === 'loading') {
   .mobile-fab-toc__item:hover,
   .mobile-fab-toc__item:active {
     background: var(--hover-bg-color);
+  }
+
+  .mobile-fab-toc__item.is-active {
+    background: var(--hover-bg-color);
+    color: var(--link-color);
+    font-weight: 700;
   }
 
   .mobile-fab-toc__item--sub {

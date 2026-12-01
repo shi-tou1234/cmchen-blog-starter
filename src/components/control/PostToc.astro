@@ -31,6 +31,7 @@ const { title } = Astro.props;
 <script>
   import { onPageLifecycle } from "../../utils/page-lifecycle";
   import { getScrollProgressPercent } from "../../utils/scroll";
+  import { getTocHeadings, scrollToTocHeading } from "../../utils/post-toc";
 
 function initPostToc() {
   const root = document.getElementById('post-toc-root');
@@ -52,35 +53,8 @@ function initPostToc() {
     return;
   }
 
-  const slugify = (text: string) => {
-    return text
-      .toLowerCase()
-      .trim()
-      .replace(/[\s\u3000]+/g, '-')
-      .replace(/[^\w\-\u4e00-\u9fa5]/g, '')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
-  };
-
-  const seenIds = new Set();
-  const headings = Array.from(markdown.querySelectorAll('h2, h3')).filter((heading) => {
-    const text = heading.textContent?.trim();
-    if (!text) return false;
-
-    if (!heading.id) {
-      const baseId = slugify(text) || `heading-${seenIds.size + 1}`;
-      let nextId = baseId;
-      let index = 2;
-      while (document.getElementById(nextId) || seenIds.has(nextId)) {
-        nextId = `${baseId}-${index}`;
-        index += 1;
-      }
-      heading.id = nextId;
-    }
-
-    seenIds.add(heading.id);
-    return true;
-  });
+  // 标题数据、稳定 id 与移动端目录共用同一份
+  const headings = getTocHeadings().map((item) => item.element);
 
   if (!headings.length) {
     root.classList.add('post-toc-root--hidden');
@@ -106,24 +80,13 @@ function initPostToc() {
 
   const SCROLL_OFFSET = 24;
 
-  const getScrollTarget = (heading: Element) => {
-    if (!heading) return 0;
-    const rect = heading.getBoundingClientRect();
-    const header = document.getElementById('main-header');
-    let offset = SCROLL_OFFSET;
-    if (header) {
-      offset = header.getBoundingClientRect().height + 8;
-    }
-    return window.scrollY + rect.top - offset;
-  };
-
   const updateProgress = () => {
     const progressBar = document.getElementById('post-toc-progress-bar');
     const progressText = document.getElementById('post-toc-progress-text');
     if (!progressBar || !progressText) return;
 
     const percent = getScrollProgressPercent();
-    progressBar.style.width = `${percent}%`;
+    progressBar.style.transform = `scaleX(${percent / 100})`;
     progressText.textContent = `${percent}%`;
   };
 
@@ -242,15 +205,7 @@ function initPostToc() {
   };
 
   const scrollToHeading = (targetId: string) => {
-    const target = document.getElementById(targetId);
-    if (!target) return;
-
-    const targetPosition = getScrollTarget(target);
-    window.scrollTo({ top: Math.max(0, targetPosition), behavior: 'smooth' });
-
-    if (window.location.hash !== `#${targetId}`) {
-      history.replaceState(null, '', `#${targetId}`);
-    }
+    scrollToTocHeading(targetId);
   };
 
   links.forEach((link) => {
@@ -452,10 +407,12 @@ onPageLifecycle(initPostToc);
 
 .post-toc-progress__bar {
   height: 100%;
-  width: 0%;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
   background: var(--link-color);
   border-radius: 999px;
-  transition: width 0.1s linear;
+  transition: transform 0.1s linear;
 }
 
 .post-toc-progress__text {
@@ -606,6 +563,14 @@ onPageLifecycle(initPostToc);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+}
+
+/* 手机端目录只有一个入口：统一由 MobileFab 唤起；平板仍用自带目录按钮 */
+@media (max-width: 767px) {
+  #post-toc-fab {
+    display: none !important;
   }
 }
 </style>

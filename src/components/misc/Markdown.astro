@@ -13,13 +13,15 @@ const className = Astro.props.class
 </div>
 
 <script>
-  import { trapFocus } from "../../utils/modal";
+  import { createModalController, type ModalController } from "../../utils/modal";
+  import { copyText } from "../../utils/copy";
 
   const copyButtonLabel = '复制代码';
   const copyDoneLabel = '已复制';
   const copyErrorLabel = '复制失败';
 
   const LIGHTBOX_ID = 'markdown-image-lightbox';
+  let lightboxController: ModalController | null = null;
   const LIGHTBOX_MIN_SCALE = 1;
   const LIGHTBOX_MAX_SCALE = 6;
   const LIGHTBOX_ZOOM_STEP = 1;
@@ -27,7 +29,6 @@ const className = Astro.props.class
     activeImage: HTMLImageElement | null;
     currentImages: HTMLImageElement[];
     currentIndex: number;
-    scrollY: number;
     scale: number;
     translateX: number;
     translateY: number;
@@ -46,7 +47,6 @@ const className = Astro.props.class
     activeImage: null,
     currentImages: [],
     currentIndex: -1,
-    scrollY: 0,
     scale: 1,
     translateX: 0,
     translateY: 0,
@@ -63,34 +63,6 @@ const className = Astro.props.class
 
   function clamp(value: number, min: number, max: number): number {
     return Math.min(Math.max(value, min), max);
-  }
-
-  function lockLightboxScroll() {
-    lightboxState.scrollY = window.scrollY;
-    document.documentElement.classList.add('markdown-lightbox-open');
-    document.body.style.position = 'fixed';
-    document.body.style.top = `-${lightboxState.scrollY}px`;
-    document.body.style.left = '0';
-    document.body.style.width = '100%';
-  }
-
-  function unlockLightboxScroll() {
-    const savedScrollY = lightboxState.scrollY;
-    const previousScrollBehavior = document.documentElement.style.scrollBehavior;
-
-    document.documentElement.classList.remove('markdown-lightbox-open');
-    document.body.style.position = '';
-    document.body.style.top = '';
-    document.body.style.left = '';
-    document.body.style.width = '';
-
-    requestAnimationFrame(() => {
-      document.documentElement.style.scrollBehavior = 'auto';
-      window.scrollTo(0, savedScrollY);
-      requestAnimationFrame(() => {
-        document.documentElement.style.scrollBehavior = previousScrollBehavior;
-      });
-    });
   }
 
   function getLightboxElements(lightbox: HTMLElement) {
@@ -255,6 +227,8 @@ const className = Astro.props.class
 
   function cleanupImageLightbox({ remove = false } = {}) {
     const lightbox = document.getElementById(LIGHTBOX_ID);
+    lightboxController?.destroy();
+    lightboxController = null;
     if (!(lightbox instanceof HTMLElement)) return;
 
     lightbox.classList.remove('is-open');
@@ -269,11 +243,6 @@ const className = Astro.props.class
     lightboxState.isDragging = false;
     lightboxState.dragMoved = false;
     lightboxState.pointers.clear();
-    document.documentElement.classList.remove('markdown-lightbox-open');
-    document.body.style.position = '';
-    document.body.style.top = '';
-    document.body.style.left = '';
-    document.body.style.width = '';
 
     if (remove) {
       lightbox.remove();
@@ -345,9 +314,27 @@ const className = Astro.props.class
     img.addEventListener('error', markLoaded, { once: true });
   }
 
+  function bindLightboxController(lightbox: HTMLElement) {
+    const { closeButton, preview } = getLightboxElements(lightbox);
+    lightboxController = createModalController(lightbox, {
+      scrollLockKey: 'lightbox',
+      initialFocus: () => closeButton ?? preview,
+      onClose: () => {
+        resetLightboxZoom(lightbox);
+        lightboxState.activeImage = null;
+        lightboxState.currentImages = [];
+        lightboxState.currentIndex = -1;
+        syncLightboxControls(lightbox);
+      },
+    });
+  }
+
   function ensureImageLightbox(): HTMLElement {
     let lightbox = document.getElementById(LIGHTBOX_ID);
-    if (lightbox) return lightbox;
+    if (lightbox instanceof HTMLElement) {
+      if (!lightboxController) bindLightboxController(lightbox);
+      return lightbox;
+    }
 
     lightbox = document.createElement('div');
     lightbox.id = LIGHTBOX_ID;
@@ -392,17 +379,8 @@ const className = Astro.props.class
     } = getLightboxElements(lightbox);
     const dialog = lightbox.querySelector('.markdown-image-lightbox__dialog');
 
-    const closeLightbox = () => {
-      resetLightboxZoom(lightbox);
-      lightbox.classList.remove('is-open');
-      lightbox.setAttribute('aria-hidden', 'true');
-      lightbox.hidden = true;
-      unlockLightboxScroll();
-      lightboxState.activeImage = null;
-      lightboxState.currentImages = [];
-      lightboxState.currentIndex = -1;
-      syncLightboxControls(lightbox);
-    };
+    bindLightboxController(lightbox);
+    const closeLightbox = () => lightboxController?.close();
 
     closeButton?.addEventListener('click', (event) => {
       event.preventDefault();
@@ -462,10 +440,8 @@ const className = Astro.props.class
     document.addEventListener('keydown', (event) => {
       if (!lightbox.classList.contains('is-open')) return;
 
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeLightbox();
-      } else if (event.key === 'ArrowLeft') {
+      // Escape / Tab 由统一的弹层控制器处理，这里只留预览专属快捷键
+      if (event.key === 'ArrowLeft') {
         event.preventDefault();
         showAdjacentLightboxImage(-1);
       } else if (event.key === 'ArrowRight') {
@@ -477,8 +453,6 @@ const className = Astro.props.class
       } else if (event.key === '-' || event.key === '_') {
         event.preventDefault();
         changeLightboxScale(-LIGHTBOX_ZOOM_STEP);
-      } else if (event.key === 'Tab') {
-        trapFocus(lightbox, event);
       }
     });
 
@@ -594,10 +568,7 @@ const className = Astro.props.class
     }
 
     updateLightboxImage(lightbox, img);
-    lightbox.hidden = false;
-    lightbox.classList.add('is-open');
-    lightbox.setAttribute('aria-hidden', 'false');
-    lockLightboxScroll();
+    lightboxController?.open(img);
   }
 
   function bindImagePreview(img: HTMLImageElement) {
@@ -621,31 +592,6 @@ const className = Astro.props.class
         handleOpen(event);
       }
     });
-  }
-
-  async function copyCodeText(text: string) {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-
-    const helper = document.createElement('textarea');
-    helper.value = text;
-    helper.setAttribute('readonly', 'true');
-    helper.style.position = 'fixed';
-    helper.style.top = '0';
-    helper.style.left = '0';
-    helper.style.opacity = '0';
-    document.body.appendChild(helper);
-    helper.focus();
-    helper.select();
-
-    const succeeded = document.execCommand('copy');
-    helper.remove();
-
-    if (!succeeded) {
-      throw new Error('Copy command failed');
-    }
   }
 
   function updateCopyButtonState(button: HTMLButtonElement, state: string) {
@@ -682,13 +628,9 @@ const className = Astro.props.class
         event.preventDefault();
         event.stopPropagation();
 
-        try {
-          await copyCodeText(codeText);
-          updateCopyButtonState(copyButton, 'copied');
-        } catch (_error) {
-          updateCopyButtonState(copyButton, 'error');
-          copyButton.textContent = copyErrorLabel;
-        }
+        const copied = await copyText(codeText, copyButton);
+        updateCopyButtonState(copyButton, copied ? 'copied' : 'error');
+        if (!copied) copyButton.textContent = copyErrorLabel;
 
         if (resetTimer) {
           clearTimeout(resetTimer);

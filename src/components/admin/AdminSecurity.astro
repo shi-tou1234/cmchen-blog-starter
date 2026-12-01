@@ -18,22 +18,3 @@
   </div>
   <p id="pwd-msg" class="text-sm mt-3 text-[var(--text-color)]/70"></p>
 </div>
-
-<script>
-  (function () {
-    const hint = document.getElementById('security-hint');
-    function update(detail: { hasPassword?: boolean } | undefined | null) {
-      if (!hint) return;
-      const hasPassword = detail && detail.hasPassword === true;
-      const oldPwd = document.getElementById('old-password') as HTMLInputElement | null;
-      if (hasPassword) {
-        hint.textContent = '已设置后台密码。修改密码需先在「GitHub」页填入 Token，并填写当前密码。';
-        if (oldPwd) oldPwd.disabled = false;
-      } else {
-        hint.textContent = '当前未设置密码，后台为开放访问。先在「GitHub」页填入 Token，再输入新密码（至少 6 位）点击「修改密码」即可完成首次设置。';
-        if (oldPwd) oldPwd.disabled = true;
-      }
-    }
-    document.addEventListener('admin:security-ready', (e) => update((e as CustomEvent).detail));
-  })();
-</script>

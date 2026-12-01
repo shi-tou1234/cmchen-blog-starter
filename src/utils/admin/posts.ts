@@ -4,14 +4,13 @@ import {
   getBranch,
   saveGitHubDraft,
   getFileMeta,
-  upsertFile,
-  deleteFile,
-  listFilesByPrefix,
+  adminService,
   listBlogMarkdownEntries,
   uploadBlogAssetFile,
   renderPdfPagesToImages,
   savePreviewDraft,
   applyPreviewResult,
+  consumePreviewResultKey,
   getPreviewPageUrl,
   categoryOptionMeta,
   setCategoryOptionMeta,
@@ -31,10 +30,13 @@ import {
   CATEGORY_CACHE_TTL,
   REPO_OWNER,
   REPO_NAME,
+  POST_DRAFT_STORE_KEY,
 } from "./constants";
+import { createModalController, type ModalController } from "../modal";
+import { getRelativeLocaleUrl } from "@utils/url-utils";
 
-// 本地草稿 key（自动保存编辑器状态，刷新可恢复）
-const POST_DRAFT_KEY = "cmchen_admin_post_draft";
+// 旧版单键草稿的迁移源：读到后并入新的按作用域草稿仓库
+const LEGACY_POST_DRAFT_KEY = "cmchen_admin_post_draft";
 
 // ===== Post list item 渲染（替代原 <option>） =====
 
@@ -122,11 +124,22 @@ function getSelectedPostPath(): string {
   return container?.querySelector<HTMLElement>(".post-list-item.is-selected")?.dataset.path || "";
 }
 
-// ===== 本地草稿自动保存 =====
+// ===== 本地草稿：按「新建草稿 / 文章 + 语言」分别保存恢复点 =====
+
+type PostDraft = ReturnType<typeof collectPostDraft>;
+
+interface DraftStore {
+  activeScope: string;
+  drafts: Record<string, PostDraft>;
+  backups: Record<string, PostDraft[]>;
+}
 
 function collectPostDraft() {
   const get = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null)?.value || "";
   const pinnedEl = (document.getElementById("post-pinned") as HTMLInputElement | null) as HTMLInputElement | null;
+  const revision = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return {
     title: get("post-title"),
     slug: get("post-slug"),
@@ -140,57 +153,223 @@ function collectPostDraft() {
     content: get("post-content"),
     pinned: pinnedEl?.checked || false,
     updatedAt: Date.now(),
+    revision,
+    baseSha: activePostVersion?.sha || VERSION_UNKNOWN,
   };
 }
 
-function savePostDraftLocally() {
+type AutosaveStatus = "idle" | "saving" | "saved" | "error";
+
+function setAutosaveStatus(status: AutosaveStatus) {
+  const statusEl = document.getElementById("post-autosave-status");
+  const retryBtn = document.getElementById("post-autosave-retry");
+  if (retryBtn instanceof HTMLButtonElement) retryBtn.hidden = status !== "error";
+  if (!statusEl) return;
+  statusEl.dataset.status = status;
+  const time = new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  statusEl.textContent =
+    status === "saving" ? "正在保存…" :
+    status === "saved" ? `已保存到此设备 ${time}` :
+    status === "error" ? "保存失败 · 请重试" : "";
+}
+
+function getPostDraftScope(path: string, branch: string): string {
+  return `post:${(branch || "main").trim()}:${path}`;
+}
+
+function getDraftScope(branch?: string): string {
+  const selected = getSelectedPostPath();
+  // 草稿按分支隔离：同一路径在不同分支可能是两篇完全不同的文章
+  const branchKey = ((branch ?? getBranch()) || "main").trim();
+  if (selected) return getPostDraftScope(selected, branchKey);
+  const lang = ((document.getElementById("post-lang") as HTMLSelectElement | null)?.value || "zh-cn").trim();
+  return `new:${branchKey}:${lang}`;
+}
+
+// 当前编辑器内容实际属于哪个恢复点。切分支或异步载入时不能靠 DOM 临时推断。
+let activeDraftScope = "";
+let editorEpoch = 0;
+let lastEditorDraftRevision = "";
+let editorLoadId = 0;
+let postListId = 0;
+let activePostVersion: { path: string; branch: string; sha?: string } | null = null;
+
+// A restored draft must carry the SHA it was based on, not the latest remote SHA.
+const VERSION_UNKNOWN = "";
+
+function readDraftStore(): DraftStore {
+  const empty: DraftStore = { activeScope: "", drafts: {}, backups: {} };
   try {
-    const draft = collectPostDraft();
-    localStorage.setItem(POST_DRAFT_KEY, JSON.stringify(draft));
-    const statusEl = (document.getElementById("post-autosave-status") as HTMLElement | null);
-    if (statusEl) {
-      const d = new Date();
-      const hh = String(d.getHours()).padStart(2, "0");
-      const mm = String(d.getMinutes()).padStart(2, "0");
-      statusEl.textContent = `已自动保存 ${hh}:${mm}`;
+    const raw = localStorage.getItem(POST_DRAFT_STORE_KEY);
+    let parsed: Partial<DraftStore> | null = null;
+    try {
+      parsed = raw ? JSON.parse(raw) : null;
+    } catch {
+      // 存坏了也不能把原文丢掉，留一份证据供排查
+      if (raw) {
+        try { localStorage.setItem(`${POST_DRAFT_STORE_KEY}_corrupt_${Date.now()}`, raw); } catch { /* 存储不可用 */ }
+      }
     }
-  } catch (err) {
-    console.warn("[admin] 草稿自动保存失败:", err);
+    const store: DraftStore = {
+      activeScope: typeof parsed?.activeScope === "string" ? parsed.activeScope : "",
+      drafts: parsed?.drafts && typeof parsed.drafts === "object" ? parsed.drafts : {},
+      backups: parsed?.backups && typeof parsed.backups === "object" ? parsed.backups : {},
+    };
+    const retainBackups = (scope: string, drafts: PostDraft[]) => {
+      const backups = store.backups[scope] ?? [];
+      const seen = new Set(backups.map((item) => JSON.stringify(item)));
+      for (const draft of drafts) {
+        const key = JSON.stringify(draft);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        backups.push(draft);
+      }
+      store.backups[scope] = backups;
+    };
+
+    const branch = (getBranch() || "main").trim();
+    const legacyRaw = localStorage.getItem(LEGACY_POST_DRAFT_KEY);
+    if (legacyRaw) {
+      try {
+        const legacy = JSON.parse(legacyRaw) as PostDraft;
+        if (typeof legacy?.content !== "string") throw new Error("草稿格式无效");
+        const scope = `new:${branch}:${legacy.lang || "zh-cn"}`;
+        const current = store.drafts[scope];
+        if (!current) store.drafts[scope] = legacy;
+        else if (JSON.stringify(current) !== JSON.stringify(legacy)) retainBackups(scope, [legacy]);
+        // 持久化成功后才能清理旧键，避免迁移中断后失去草稿。
+        localStorage.setItem(POST_DRAFT_STORE_KEY, JSON.stringify(store));
+        localStorage.removeItem(LEGACY_POST_DRAFT_KEY);
+      } catch { /* 旧稿无效或存储失败时保留原键 */ }
+    }
+
+    const nextScope = (scope: string) => {
+      if (/^new:(zh-cn|en)$/.test(scope)) return `new:${branch}:${scope.slice(4)}`;
+      if (scope.startsWith("post:src/content/blog/")) return `post:${branch}:${scope.slice(5)}`;
+      return null;
+    };
+    let migrated = false;
+    for (const [scope, draft] of Object.entries(store.drafts)) {
+      const target = nextScope(scope);
+      if (!target) continue;
+      const current = store.drafts[target];
+      if (!current) store.drafts[target] = draft;
+      else if (JSON.stringify(current) !== JSON.stringify(draft)) retainBackups(target, [draft]);
+      delete store.drafts[scope];
+      migrated = true;
+    }
+    for (const [scope, backups] of Object.entries(store.backups)) {
+      const target = nextScope(scope);
+      if (!target) continue;
+      retainBackups(target, backups);
+      delete store.backups[scope];
+      migrated = true;
+    }
+    const activeTarget = nextScope(store.activeScope);
+    if (activeTarget) {
+      store.activeScope = activeTarget;
+      migrated = true;
+    }
+    if (migrated) localStorage.setItem(POST_DRAFT_STORE_KEY, JSON.stringify(store));
+    return store;
+  } catch {
+    return empty;
   }
 }
 
-function loadPostDraftLocally(): boolean {
-  const raw = localStorage.getItem(POST_DRAFT_KEY);
-  if (!raw) return false;
+function writeDraftStore(store: DraftStore, silent = false): boolean {
   try {
-    const draft = JSON.parse(raw);
-    const setVal = (id: string, val: string) => {
-      const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
-      if (el && typeof val === "string") el.value = val;
-    };
-    setVal("post-title", draft.title || "");
-    setVal("post-slug", draft.slug || "");
-    setVal("post-lang", draft.lang || "zh-cn");
-    setVal("post-date", draft.date || "");
-    setVal("post-desc", draft.desc || "");
-    setVal("post-cover", draft.cover || "");
-    setVal("post-category", draft.category || "");
-    setVal("post-subcategory", draft.subcategory || "");
-    setVal("post-subcategory2", draft.subcategory2 || "");
-    setVal("post-content", draft.content || "");
-    const pinnedEl = (document.getElementById("post-pinned") as HTMLInputElement | null) as HTMLInputElement | null;
-    if (pinnedEl) pinnedEl.checked = !!draft.pinned;
+    localStorage.setItem(POST_DRAFT_STORE_KEY, JSON.stringify(store));
+    if (!silent) setAutosaveStatus("saved");
     return true;
-  } catch {
-    localStorage.removeItem(POST_DRAFT_KEY);
+  } catch (err) {
+    console.warn("[admin] 草稿保存失败:", err);
+    setAutosaveStatus("error");
     return false;
   }
 }
 
-function clearPostDraftLocally() {
-  localStorage.removeItem(POST_DRAFT_KEY);
-  const statusEl = (document.getElementById("post-autosave-status") as HTMLElement | null);
-  if (statusEl) statusEl.textContent = "";
+function applyDraft(draft: PostDraft) {
+  const setVal = (id: string, val: string) => {
+    const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
+    if (el && typeof val === "string") el.value = val;
+  };
+  setVal("post-title", draft.title || "");
+  setVal("post-slug", draft.slug || "");
+  setVal("post-lang", draft.lang || "zh-cn");
+  setVal("post-date", draft.date || "");
+  setVal("post-desc", draft.desc || "");
+  setVal("post-cover", draft.cover || "");
+  setVal("post-category", draft.category || "");
+  setVal("post-subcategory", draft.subcategory || "");
+  setVal("post-subcategory2", draft.subcategory2 || "");
+  setVal("post-content", draft.content || "");
+  const pinnedEl = document.getElementById("post-pinned");
+  if (pinnedEl instanceof HTMLInputElement) pinnedEl.checked = !!draft.pinned;
+  syncSubcategoryOptions?.();
+}
+
+function savePostDraftLocally(scope?: string): boolean {
+  const store = readDraftStore();
+  const key = scope || activeDraftScope || store.activeScope || getDraftScope();
+  activeDraftScope = key;
+  store.activeScope = key;
+  const draft = collectPostDraft();
+  store.drafts[key] = draft;
+  const saved = writeDraftStore(store);
+  if (saved) lastEditorDraftRevision = draft.revision;
+  return saved;
+}
+
+function setActiveDraftScope(scope: string) {
+  activeDraftScope = scope;
+  const store = readDraftStore();
+  store.activeScope = scope;
+  writeDraftStore(store, true);
+}
+
+function loadPostDraftLocally(scope?: string): boolean {
+  const store = readDraftStore();
+  const key = scope || activeDraftScope || getDraftScope();
+  const draft = store.drafts[key];
+  if (!draft) return false;
+  applyDraft(draft);
+  if (activePostVersion && key === getPostDraftScope(activePostVersion.path, activePostVersion.branch)) {
+    activePostVersion.sha = draft.baseSha || undefined;
+  }
+  activeDraftScope = key;
+  store.activeScope = key;
+  writeDraftStore(store);
+  return true;
+}
+
+/** 覆盖式操作（导入、回填）前先把当前内容留成恢复点 */
+function backupDraftForOverwrite(scope: string) {
+  const store = readDraftStore();
+  const current = collectPostDraft();
+  store.backups[scope] = [current, ...(store.backups[scope] || [])].slice(0, 3);
+  if (!writeDraftStore(store)) throw new Error("恢复点保存失败，未覆盖当前草稿");
+  const btn = document.getElementById("restore-draft-backup-btn");
+  if (btn instanceof HTMLElement) btn.hidden = false;
+}
+
+function restoreDraftBackup() {
+  const store = readDraftStore();
+  const scope = activeDraftScope || store.activeScope || getDraftScope();
+  const backup = store.backups[scope]?.[0];
+  if (!backup) return false;
+  store.backups[scope] = store.backups[scope].slice(1);
+  store.drafts[scope] = backup;
+  if (!writeDraftStore(store)) return false;
+  applyDraft(backup);
+  pendingEditorDraft = false;
+  autoSaveDebounced.cancel();
+  editorEpoch += 1;
+  if (activePostVersion) activePostVersion.sha = backup.baseSha || undefined;
+  const btn = document.getElementById("restore-draft-backup-btn");
+  if (btn instanceof HTMLElement) btn.hidden = store.backups[scope]?.length ? false : true;
+  pushContentToPreview();
+  return true;
 }
 
 // ===== 实时预览 iframe postMessage =====
@@ -227,17 +406,72 @@ function rewritePreviewAssetPaths(content: string): string {
   return String(content).replace(/\.\/assets\//g, base);
 }
 
-// debounce 工具
-function debounce<T extends (...args: any[]) => void>(fn: T, wait: number): T {
+// debounce 工具：flush 用于切页签、跳出预览、离开页面时立即落盘
+function debounce<T extends (...args: any[]) => void>(fn: T, wait: number) {
   let timer: ReturnType<typeof setTimeout> | null = null;
-  return ((...args: any[]) => {
+  let lastArgs: any[] = [];
+  const wrapped = (...args: any[]) => {
+    lastArgs = args;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), wait);
-  }) as T;
+    timer = setTimeout(() => {
+      timer = null;
+      fn(...lastArgs);
+    }, wait);
+  };
+  wrapped.flush = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    fn(...lastArgs);
+  };
+  wrapped.cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  wrapped.isPending = () => timer !== null;
+  return wrapped;
 }
 
 const pushPreviewDebounced = debounce(pushContentToPreview, 300);
-const autoSaveDebounced = debounce(savePostDraftLocally, 2000);
+let pendingEditorDraft = false;
+function savePendingEditorDraft() {
+  if (!pendingEditorDraft) return;
+  if (!savePostDraftLocally()) throw new Error("当前草稿无法落盘，请先重试保存或复制正文");
+  pendingEditorDraft = false;
+  autoSaveTimer.cancel();
+}
+const autoSaveTimer = debounce(() => {
+  try { savePendingEditorDraft(); } catch { /* 状态已由草稿保存更新；不丢待保存标记 */ }
+}, 1000);
+const autoSaveDebounced = Object.assign(
+  () => {
+    pendingEditorDraft = true;
+    setAutosaveStatus("saving");
+    autoSaveTimer();
+  },
+  {
+    flush: () => autoSaveTimer.flush(),
+    cancel: () => autoSaveTimer.cancel(),
+    isPending: () => autoSaveTimer.isPending(),
+  },
+);
+
+/** 提交类操作统一防连点：按钮禁用 + aria-busy，结束后一定恢复 */
+async function runExclusive(button: HTMLElement | null, task: () => Promise<void>): Promise<void> {
+  if (button instanceof HTMLButtonElement) {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+  }
+  try {
+    await task();
+  } finally {
+    if (button instanceof HTMLButtonElement) {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    }
+  }
+}
 
 // 在正文 textarea 光标处插入（有选中则替换选中），无有效光标时回退到结尾。
 // 插入后把光标放到片段末尾并聚焦，方便继续录入。
@@ -344,12 +578,17 @@ async function importMarkdownFileToEditor() {
   if (hasDraft && !window.confirm("导入会用该 MD 文件替换当前编辑器中的标题、正文与发布信息，是否继续？")) return;
 
   const file = mdFiles[0];
+  const editorTarget = editorTargetSnapshot();
   try {
     setMsg(msgEl, `正在导入 ${file.name} ...`);
     // 统一换行，保证 frontmatter 解析能兼容 CRLF 文件
     const raw = (await readMarkdownFileText(file)).replace(/\r\n?/g, "\n");
+    assertEditorTargetUnchanged(editorTarget);
     const { frontmatter, content } = parsePostFrontmatter(raw);
     const categories = extractCategoriesFromMarkdown(raw);
+    savePendingEditorDraft();
+    backupDraftForOverwrite(editorTarget.scope);
+    editorEpoch += 1;
     const setVal = (id: string, value: string) => {
       const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
       if (el) el.value = value;
@@ -620,7 +859,29 @@ function isTimestampFallbackSlug(slug: string) {
   return /^post-\d{10,}$/.test(slug);
 }
 
-function ensurePostSlug() {
+function assertEditorTargetUnchanged(target: ReturnType<typeof editorTargetSnapshot>) {
+  if (editorEpoch !== target.epoch || activeDraftScope !== target.scope ||
+      getBranch().trim() !== target.branch || getSelectedPostPath() !== target.selectedPath ||
+      getToken() !== target.token ||
+      (document.getElementById("post-slug") as HTMLInputElement | null)?.value !== target.slug ||
+      (document.getElementById("post-lang") as HTMLSelectElement | null)?.value !== target.lang) {
+    throw new Error("编辑目标在等待期间发生变化，本次结果未写入；请在当前文章中重试");
+  }
+}
+
+function editorTargetSnapshot() {
+  return {
+    scope: activeDraftScope || getDraftScope(),
+    branch: getBranch().trim(),
+    selectedPath: getSelectedPostPath(),
+    epoch: editorEpoch,
+    token: getToken(),
+    slug: (document.getElementById("post-slug") as HTMLInputElement | null)?.value,
+    lang: (document.getElementById("post-lang") as HTMLSelectElement | null)?.value,
+  };
+}
+
+function ensurePostSlug(options: { allowSelected?: boolean } = {}) {
   const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
   const title = (((document.getElementById("post-title") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
   const titleSlug = normalizeSlug(title);
@@ -629,10 +890,13 @@ function ensurePostSlug() {
     if (slugInput) slugInput.value = currentSlug;
     return currentSlug;
   }
-  const selectedSlug = normalizeSlug(getSelectedPostSlug());
-  if (selectedSlug && !(isTimestampFallbackSlug(selectedSlug) && titleSlug)) {
-    if (slugInput) slugInput.value = selectedSlug;
-    return selectedSlug;
+  // 新建模式下只单击列表项不会把正文载入编辑器；此时绝不能借用选中文章的 slug。
+  if (options.allowSelected && activeDraftScope.startsWith("post:")) {
+    const selectedSlug = normalizeSlug(getSelectedPostSlug());
+    if (selectedSlug && !(isTimestampFallbackSlug(selectedSlug) && titleSlug)) {
+      if (slugInput) slugInput.value = selectedSlug;
+      return selectedSlug;
+    }
   }
   const fallbackSlug = titleSlug || `post-${Date.now()}`;
   if (slugInput) slugInput.value = fallbackSlug;
@@ -646,6 +910,8 @@ export async function loadPostList() {
   const selectEl = (document.getElementById("post-select") as HTMLElement | null);
   const token = getToken();
   const branch = getBranch();
+  const request = ++postListId;
+  const isCurrent = () => request === postListId && getBranch() === branch && getToken() === token;
 
   if (!token) {
     if (selectEl) selectEl.innerHTML = "";
@@ -659,6 +925,7 @@ export async function loadPostList() {
   try {
     entries = await listBlogMarkdownEntries(token, branch);
   } catch (err: any) {
+    if (!isCurrent()) return;
     // 鉴权类错误（401/403）不应静默回退，需提示用户重新登录
     const status = err?.status || err?.response?.status;
     if (status === 401 || status === 403) {
@@ -673,6 +940,8 @@ export async function loadPostList() {
     return;
   }
 
+  if (!isCurrent()) return;
+  const selectedPath = getSelectedPostPath();
   // 渲染列表项（初始仅 slug + lang，后续异步回填标题/日期/分类/置顶）
   if (selectEl) {
     selectEl.innerHTML = "";
@@ -691,7 +960,9 @@ export async function loadPostList() {
     }
   }
 
+  setSelectedPostPath(selectedPath);
   const enrichCallback = (entry: { path: string; slug: string; lang: string }, _markdown: string, fm: Record<string, string>) => {
+    if (!isCurrent()) return;
     updatePostListItem(entry.path, {
       title: fm.title,
       pubDate: fm.pubDate,
@@ -714,8 +985,16 @@ async function loadSelectedPostToEditor() {
   if (!token) throw new Error("请先填写 GitHub Token");
   if (!selectedPath) throw new Error("请先选择文章");
 
-  const meta = await getFileMeta(selectedPath, token, branch);
-  if (!meta?.content) throw new Error("文章内容为空或不存在");
+  // 载入前先把正在编辑的内容落盘到它自己的恢复点，避免误双击丢稿
+  autoSaveDebounced.flush();
+  const editorTarget = editorTargetSnapshot();
+  const loadId = ++editorLoadId;
+  const meta = await getFileMeta(selectedPath, token, branch, false);
+  if (loadId !== editorLoadId) return;
+  if (typeof meta?.content !== "string" || !meta.sha) throw new Error("无法读取文章内容及其版本");
+  assertEditorTargetUnchanged(editorTarget);
+  // 请求期间刚输入的正文仍属于旧编辑器，必须在改表单之前落盘。
+  savePendingEditorDraft();
 
   const rawMarkdown = decodeFileContent(meta.content);
   const { frontmatter, content } = parsePostFrontmatter(rawMarkdown);
@@ -762,11 +1041,20 @@ async function loadSelectedPostToEditor() {
     pinnedCheckbox.checked = (frontmatter.pinned as any) === "true" || (frontmatter.pinned as any) === true;
   }
 
-  // 载入新文章后清掉旧草稿，避免误覆盖；并推送到预览 iframe
-  clearPostDraftLocally();
+  // 切到该文章自己的恢复点：用本次载入时的路径和分支，不能再读当前选中项
+  const scope = getPostDraftScope(selectedPath, branch);
+  const draft = readDraftStore().drafts[scope];
+  // 过期或旧格式草稿保留在此设备；从远端正文开始编辑不会悄悄替换它。
+  const restore = !!draft && (draft.baseSha === meta.sha || window.confirm("本地草稿基于不同或未知的远端版本。确定查看本地稿？该版本不能直接覆盖远端。"));
+  activePostVersion = { path: selectedPath, branch, sha: meta.sha };
+  editorEpoch += 1;
+  const restored = restore && loadPostDraftLocally(scope);
+  setActiveDraftScope(scope);
   pushContentToPreview();
 
-  setMsg(msgEl, `已载入：${slug} (${lang})`);
+  setMsg(msgEl, restored
+    ? `已载入：${slug} (${lang})，并恢复了该文章的本地草稿`
+    : `已载入：${slug} (${lang})`);
 }
 
 // ===== Markdown snippet helpers =====
@@ -843,12 +1131,76 @@ export function initPostHandlers() {
   initPostDateDefault();
   updatePostFilesSelectionUI();
 
-  // 首次进入后台时尝试恢复本地草稿（仅在未选择文章时）
-  const restored = loadPostDraftLocally();
+  // 首次进入后台时恢复「新建草稿」恢复点；文章草稿在载入对应文章时恢复
+  const newDraftScope = getDraftScope();
+  const restored = loadPostDraftLocally(newDraftScope);
   if (restored) {
-    setMsg((document.getElementById("post-msg") as HTMLElement | null), "已恢复上次未保存的草稿");
+    setMsg((document.getElementById("post-msg") as HTMLElement | null), "已恢复上次未保存的新建草稿");
     setTimeout(pushContentToPreview, 100);
+  } else {
+    // 空白编辑器必须落在当前分支「新建」作用域，不能沿用上一篇文章的恢复点
+    setActiveDraftScope(newDraftScope);
   }
+
+  const initialStore = readDraftStore();
+  const backupBtn = document.getElementById("restore-draft-backup-btn");
+  if (backupBtn instanceof HTMLElement) {
+    backupBtn.hidden = !initialStore.backups[initialStore.activeScope || getDraftScope()]?.length;
+  }
+
+  // 切页签、隐藏页面、关闭页面前都立即落盘，不等 1 秒防抖
+  document.addEventListener("admin:tab-change", () => autoSaveDebounced.flush());
+  // 切分支时先把正文存回旧分支，再清空编辑器并恢复新分支的草稿，避免串分支提交
+  let editorBranch = getBranch();
+  document.addEventListener("admin:branch-change", () => {
+    try { savePendingEditorDraft(); } catch (error) {
+      const branchInput = document.getElementById("gh-branch") as HTMLInputElement | null;
+      if (branchInput) branchInput.value = editorBranch;
+      saveGitHubDraft();
+      setMsg(document.getElementById("post-msg"), String(error), true);
+      return;
+    }
+    editorBranch = getBranch();
+    editorEpoch += 1;
+    activePostVersion = null;
+    postSelectEl?.replaceChildren();
+    const lang = ((document.getElementById("post-lang") as HTMLSelectElement | null)?.value || "zh-cn").trim();
+    setSelectedPostPath("");
+    clearPostEditor();
+    const langInput = (document.getElementById("post-lang") as HTMLSelectElement | null);
+    if (langInput) langInput.value = lang;
+    const scope = getDraftScope();
+    const restored = loadPostDraftLocally(scope);
+    setActiveDraftScope(scope);
+    const branch = getBranch().trim() || "main";
+    setMsg(
+      document.getElementById("post-msg") as HTMLElement | null,
+      restored
+        ? `已切换到分支 ${branch}，并恢复该分支的新建草稿`
+        : `已切换到分支 ${branch}，编辑器已重置`,
+    );
+    pushContentToPreview();
+    void loadPostList();
+  });
+  window.addEventListener("pagehide", () => autoSaveDebounced.flush());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") autoSaveDebounced.flush();
+  });
+
+  document.getElementById("post-autosave-retry")?.addEventListener("click", () => {
+    if (savePostDraftLocally()) {
+      pendingEditorDraft = false;
+      autoSaveDebounced.cancel();
+    }
+  });
+  document.getElementById("restore-draft-backup-btn")?.addEventListener("click", () => {
+    const ok = restoreDraftBackup();
+    setMsg(
+      document.getElementById("post-msg") as HTMLElement | null,
+      ok ? "已恢复覆盖前的草稿" : "当前没有可恢复的草稿",
+      !ok,
+    );
+  });
 
   (document.getElementById("about-music-files") as HTMLInputElement | null)?.addEventListener("change", () => {
     const files = ((document.getElementById("about-music-files") as HTMLInputElement | null) as HTMLInputElement | null)?.files;
@@ -860,8 +1212,10 @@ export function initPostHandlers() {
 
   (document.getElementById("post-files") as HTMLInputElement | null)?.addEventListener("change", updatePostFilesSelectionUI);
 
-  (document.getElementById("import-md-btn") as HTMLButtonElement | null)?.addEventListener("click", () => {
-    importMarkdownFileToEditor().catch((error) => {
+  (document.getElementById("import-md-btn") as HTMLButtonElement | null)?.addEventListener("click", (event) => {
+    const button = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    autoSaveDebounced.flush();
+    runExclusive(button, () => importMarkdownFileToEditor()).catch((error) => {
       setMsg(document.getElementById("post-msg") as HTMLElement | null, `导入失败：${String(error)}`, true);
     });
   });
@@ -905,26 +1259,64 @@ export function initPostHandlers() {
   });
 
   (document.getElementById("new-post-btn") as HTMLInputElement | null)?.addEventListener("click", () => {
+    // 先把当前内容存进它原来的恢复点，再切到「新建草稿」恢复点
+    try { savePendingEditorDraft(); } catch (error) {
+      setMsg(document.getElementById("post-msg"), String(error), true);
+      return;
+    }
+    editorEpoch += 1;
+    activePostVersion = null;
+    setSelectedPostPath("");
+    const scope = getDraftScope();
     clearPostEditor();
-    clearPostDraftLocally();
-    setMsg((document.getElementById("post-msg") as HTMLElement | null), "已切换到新建文章模式");
+    const restored = loadPostDraftLocally(scope);
+    setActiveDraftScope(scope);
+    setMsg(
+      document.getElementById("post-msg") as HTMLElement | null,
+      restored ? "已切换到新建文章模式，并恢复该语言的新建草稿" : "已切换到新建文章模式",
+    );
     pushContentToPreview();
   });
 
   (document.getElementById("open-preview-editor-btn") as HTMLInputElement | null)?.addEventListener("click", () => {
-    savePreviewDraft();
-    const previewUrl = getPreviewPageUrl();
-    window.open(previewUrl, "_blank", "noopener,noreferrer");
-    setMsg((document.getElementById("post-msg") as HTMLElement | null), "已打开预览编辑器，新内容可在返回后回填");
+    try {
+      savePendingEditorDraft();
+      const previewSessionId = savePreviewDraft(activeDraftScope || getDraftScope(), getBranch());
+      const previewUrl = getPreviewPageUrl(previewSessionId);
+      window.open(previewUrl, "_blank", "noopener,noreferrer");
+      setMsg(
+        document.getElementById("post-msg") as HTMLElement | null,
+        "预览页回填后请切回当前后台标签页确认；若未打开，请允许弹窗后重试",
+      );
+    } catch (error) {
+      setMsg(document.getElementById("post-msg"), `无法启动预览会话：${String(error)}`, true);
+    }
   });
 
   (document.getElementById("apply-preview-content-btn") as HTMLInputElement | null)?.addEventListener("click", () => {
-    const applied = applyPreviewResult();
-    if (!applied) {
-      setMsg((document.getElementById("post-msg") as HTMLElement | null), "未检测到预览回填内容，请先在预览页点击\u201C返回发布\u201D", true);
-    } else {
-      pushContentToPreview();
+    try { savePendingEditorDraft(); } catch (error) {
+      setMsg(document.getElementById("post-msg"), String(error), true);
+      return;
     }
+    const scope = activeDraftScope || getDraftScope();
+    const branch = getBranch();
+    const result = applyPreviewResult(scope, branch, () => backupDraftForOverwrite(scope));
+    if (!result.applied) {
+      setMsg(document.getElementById("post-msg"), result.message, true);
+      return;
+    }
+    const draftSaved = savePostDraftLocally(scope);
+    if (draftSaved) consumePreviewResultKey(scope, branch, result.sessionId, result.resultValue);
+    pushContentToPreview();
+    setMsg(
+      document.getElementById("post-msg"),
+      draftSaved
+        ? result.conflict
+          ? "预览版本已回填并保存；回填前的正文已留作恢复点，可点「恢复覆盖前的草稿」撤销"
+          : "已从预览页回填 Markdown，并保存到当前草稿"
+        : "预览版本已回填到此设备失败：请手动复制正文后立即保存，避免刷新后丢失",
+      !draftSaved,
+    );
   });
 
   // 列表项点击：选中；双击/Enter：载入到编辑器
@@ -1027,12 +1419,15 @@ export function initPostHandlers() {
   });
 
   // 上传 cover
-  (document.getElementById("upload-cover-btn") as HTMLInputElement | null)?.addEventListener("click", async () => {
+  (document.getElementById("upload-cover-btn") as HTMLInputElement | null)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    if (button?.disabled) return;
+    if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
     const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
     try {
       const token = getToken();
       const branch = getBranch();
-      const slug = ensurePostSlug();
+      const slug = ensurePostSlug({ allowSelected: true });
       const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
       const files = ((document.getElementById("post-cover-file") as HTMLInputElement | null) as HTMLInputElement | null)?.files;
 
@@ -1042,8 +1437,10 @@ export function initPostHandlers() {
       const file = files[0];
       if (!file.type.startsWith("image/")) throw new Error("请选择图片文件作为封面");
 
+      const editorTarget = editorTargetSnapshot();
       setMsg(msgEl, "正在上传封面图片...");
       const result = await uploadBlogAssetFile({ slug, lang, file, token, branch });
+      assertEditorTargetUnchanged(editorTarget);
       const coverPath = `./assets/${result.name}`;
       const coverInput = (document.getElementById("post-cover") as HTMLInputElement | null);
       if (coverInput) coverInput.value = coverPath;
@@ -1051,47 +1448,59 @@ export function initPostHandlers() {
       if (fileInput) fileInput.value = "";
       const nameEl = (document.getElementById("post-cover-filename") as HTMLElement | null);
       if (nameEl) nameEl.textContent = "未选择";
+      savePostDraftLocally();
       setMsg(msgEl, `封面图片上传成功：${result.name}（已自动填入封面路径）`);
     } catch (error) {
       setMsg(msgEl, String(error), true);
+    } finally {
+      if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
     }
   });
 
   // Upload files
-  (document.getElementById("upload-files-btn") as HTMLInputElement | null)?.addEventListener("click", async () => {
+  (document.getElementById("upload-files-btn") as HTMLInputElement | null)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    if (button?.disabled) return;
+    if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
     const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
     try {
       const token = getToken();
       const branch = getBranch();
-      const slug = ensurePostSlug();
+      const slug = ensurePostSlug({ allowSelected: true });
       const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
       const files = ((document.getElementById("post-files") as HTMLInputElement | null) as HTMLInputElement | null)?.files;
 
       if (!token) throw new Error("请先填写 GitHub Token");
       if (!files || files.length === 0) throw new Error("请先选择文件");
 
+      const editorTarget = editorTargetSnapshot();
       setMsg(msgEl, `上传中...（${files.length} 个文件）`);
 
       const uploaded: { name: string; type: string }[] = [];
+      const thumbnails: { name: string; file: File }[] = [];
       for (const file of files) {
+        assertEditorTargetUnchanged(editorTarget);
         const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
         if (isPdf) {
           setMsg(msgEl, `正在转换 PDF：${file.name}`);
           const imageFiles = await renderPdfPagesToImages(file);
           for (const imageFile of imageFiles) {
+            assertEditorTargetUnchanged(editorTarget);
             const result = await uploadBlogAssetFile({ slug, lang, file: imageFile, token, branch });
             uploaded.push(result);
-            addUploadThumb(result.name, URL.createObjectURL(imageFile));
+            thumbnails.push({ name: result.name, file: imageFile });
           }
           continue;
         }
         const result = await uploadBlogAssetFile({ slug, lang, file, token, branch });
         uploaded.push(result);
         if (file.type.startsWith("image/")) {
-          addUploadThumb(result.name, URL.createObjectURL(file));
+          thumbnails.push({ name: result.name, file });
         }
       }
 
+      assertEditorTargetUnchanged(editorTarget);
+      for (const { name, file } of thumbnails) addUploadThumb(name, URL.createObjectURL(file));
       const textarea = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
       const snippets = uploaded.map((f) => {
         if (f.type.startsWith("image/")) return `![](./assets/${f.name})`;
@@ -1108,110 +1517,267 @@ export function initPostHandlers() {
       updatePostFilesSelectionUI();
       setMsg(msgEl, `上传成功：${uploaded.length} 个文件（目录：${slug}/assets）`);
       pushContentToPreview();
-      autoSaveDebounced();
+      savePostDraftLocally();
     } catch (error) {
-      setMsg(msgEl, String(error), true);
+      setMsg(msgEl, `上传失败：${String(error)}。已上传的文件保留在仓库中，可重试未完成的项`, true);
+    } finally {
+      if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
     }
   });
 
   // Publish post
-  (document.getElementById("publish-post-btn") as HTMLInputElement | null)?.addEventListener("click", async () => {
+  let lastPublishedUrl = "";
+  (document.getElementById("verify-publish-btn") as HTMLButtonElement | null)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    if (!lastPublishedUrl) return;
     const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
-    try {
-      const token = getToken();
-      const branch = getBranch();
-      const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
-      const title = (((document.getElementById("post-title") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-      const dateInput = (((document.getElementById("post-date") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-      const date = toIsoDateTime(dateInput) || new Date().toISOString();
-      const description = (((document.getElementById("post-desc") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-      const image = (((document.getElementById("post-cover") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-      const category = (((document.getElementById("post-category") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-      const subCategory = (((document.getElementById("post-subcategory") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-      const subCategory2 = (((document.getElementById("post-subcategory2") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-      const pinnedCheckbox = (document.getElementById("post-pinned") as HTMLInputElement | null);
-      const pinned = pinnedCheckbox instanceof HTMLInputElement ? pinnedCheckbox.checked : false;
-      const contentInput = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
-      const content = sanitizeMarkdownImageAlt(contentInput?.value || "");
-      if (contentInput) contentInput.value = content;
-      const inputSlug = ensurePostSlug();
-      const fallbackSlug = normalizeSlug(title);
-      const slug = inputSlug || fallbackSlug || `post-${Date.now()}`;
-
-      if (!token) throw new Error("请先填写 GitHub Token");
-      if (!title) throw new Error("请填写标题");
-
-      const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
-      if (slugInput && !slugInput.value.trim()) slugInput.value = slug;
-
-      const markdown = buildPostMarkdown({
-        title, date, updatedDate: new Date().toISOString(),
-        description, image, category, subCategory, subCategory2,
-        slugId: slug, content, pinned,
-      });
-
-      const path = `src/content/blog/${slug}/${lang}.md`;
-      setMsg(msgEl, "发布中...");
-      saveGitHubDraft();
-      await upsertFile(path, markdown, `post: update ${slug}/${lang}`, token, branch);
-      setMsg(msgEl, `发布成功：${path}`);
-      await loadPostList();
-    } catch (error) {
-      setMsg(msgEl, String(error), true);
-    }
-  });
-
-  // Delete single language
-  (document.getElementById("delete-post-btn") as HTMLInputElement | null)?.addEventListener("click", async () => {
-    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
-    try {
-      const token = getToken();
-      const branch = getBranch();
-      const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
-      const slug = ensurePostSlug();
-      if (!token) throw new Error("请先填写 GitHub Token");
-
-      const path = `src/content/blog/${slug}/${lang}.md`;
-      const confirmed = window.confirm(`确认删除文章文件？\n${path}`);
-      if (!confirmed) return;
-
-      setMsg(msgEl, "删除中...");
-      saveGitHubDraft();
-      const deleted = await deleteFile(path, `post: delete ${slug}/${lang}`, token, branch);
-      if (!deleted) throw new Error(`未找到文件：${path}`);
-      setMsg(msgEl, `删除成功：${path}`);
-      await loadPostList();
-    } catch (error) {
-      setMsg(msgEl, String(error), true);
-    }
-  });
-
-  // Delete entire blog directory
-  (document.getElementById("delete-post-all-btn") as HTMLInputElement | null)?.addEventListener("click", async () => {
-    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
-    try {
-      const token = getToken();
-      const branch = getBranch();
-      const slug = ensurePostSlug();
-      if (!token) throw new Error("请先填写 GitHub Token");
-
-      const prefix = `src/content/blog/${slug}/`;
-      const confirmed = window.confirm(`确认删除整个博客目录？\n${prefix}\n\n这会删除该目录下所有语言文件和资源文件。`);
-      if (!confirmed) return;
-
-      setMsg(msgEl, "扫描目录中...");
-      const files = await listFilesByPrefix(prefix, token, branch);
-      if (files.length === 0) throw new Error(`目录为空或不存在：${prefix}`);
-
-      setMsg(msgEl, `删除中...（共 ${files.length} 个文件）`);
-      saveGitHubDraft();
-      for (const file of files) {
-        await deleteFile(file, `post: delete ${slug} directory`, token, branch);
+    await runExclusive(button, async () => {
+      setMsg(msgEl, "正在检查线上版本…");
+      try {
+        const response = await fetch(`${lastPublishedUrl}?t=${Date.now()}`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        // 旧版页面同样会返回 200，不能仅凭状态码断言新版本已经部署完成
+        setMsg(msgEl, `页面可访问：${lastPublishedUrl}。旧版本也可能在线，请打开确认正文已更新`);
+      } catch (error) {
+        setMsg(msgEl, `尚未上线（${String(error)}）。Pages 构建通常需要几分钟，稍后再检查`, true);
       }
-      setMsg(msgEl, `删除成功：${prefix}（已删除 ${files.length} 个文件）`);
-      await loadPostList();
-    } catch (error) {
-      setMsg(msgEl, String(error), true);
-    }
+    });
   });
+
+  (document.getElementById("publish-post-btn") as HTMLInputElement | null)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
+    await runExclusive(button, async () => {
+      try {
+        autoSaveDebounced.flush();
+        const token = getToken();
+        const branch = getBranch();
+        const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
+        const title = (((document.getElementById("post-title") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const dateInput = (((document.getElementById("post-date") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const date = toIsoDateTime(dateInput) || new Date().toISOString();
+        const description = (((document.getElementById("post-desc") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const image = (((document.getElementById("post-cover") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const category = (((document.getElementById("post-category") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const subCategory = (((document.getElementById("post-subcategory") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const subCategory2 = (((document.getElementById("post-subcategory2") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const pinnedCheckbox = (document.getElementById("post-pinned") as HTMLInputElement | null);
+        const pinned = pinnedCheckbox instanceof HTMLInputElement ? pinnedCheckbox.checked : false;
+        const contentInput = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
+        const content = sanitizeMarkdownImageAlt(contentInput?.value || "");
+        if (contentInput) contentInput.value = content;
+        const inputSlug = ensurePostSlug();
+        const fallbackSlug = normalizeSlug(title);
+        const slug = inputSlug || fallbackSlug || `post-${Date.now()}`;
+
+        if (!token) throw new Error("请先填写 GitHub Token");
+        if (!title) throw new Error("请填写标题");
+
+        // 已选文章的路径与新 slug 不一致时才要求确认，正常沿用原路径
+        const selectedPath = getSelectedPostPath();
+        if (selectedPath && activeDraftScope.startsWith("post:") && activeDraftScope !== getPostDraftScope(selectedPath, branch)) {
+          throw new Error("当前编辑器内容不属于已选文章，请先重新载入再发布");
+        }
+        const selectedSlug = getSelectedPostSlug();
+        if (selectedPath && selectedSlug && selectedSlug !== slug &&
+            !window.confirm(`文章路径将从 ${selectedSlug} 变为 ${slug}，确认继续？`)) return;
+
+        const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
+        if (slugInput && !slugInput.value.trim()) slugInput.value = slug;
+
+        const markdown = buildPostMarkdown({
+          title, date, updatedDate: new Date().toISOString(),
+          description, image, category, subCategory, subCategory2,
+          slugId: slug, content, pinned,
+        });
+
+        const path = `src/content/blog/${slug}/${lang}.md`;
+        const target = editorTargetSnapshot();
+        const { scope, epoch } = target;
+        const previous = activePostVersion;
+        const expected = previous?.branch === branch && previous.path === path ? previous : null;
+        if (expected && !expected.sha) throw new Error("当前稿件缺少已确认的远端版本，请先另存正文并重新载入");
+        setMsg(msgEl, "正在写入仓库…");
+        savePendingEditorDraft();
+        if (!savePostDraftLocally(scope)) throw new Error("本地快照未保存，未写入仓库");
+        const submittedRevision = readDraftStore().drafts[scope]?.revision || "";
+        saveGitHubDraft();
+        const savedSha = await adminService.savePostVersion(path, markdown, `post: update ${slug}/${lang}`, token, branch, expected?.sha ?? null);
+
+        // 保存返回时仍在编辑原稿：先处理等待中的输入，再比较持久化版本。
+        let sameEditor = epoch === editorEpoch && scope === activeDraftScope && branch === getBranch() && token === getToken();
+        let localSaveFailed = false;
+        if (sameEditor) {
+          try { savePendingEditorDraft(); } catch { localSaveFailed = true; }
+          // 若保存期间改了路径，不替换编辑归属，但仍保留新输入。
+          sameEditor = sameEditor && target.slug === (document.getElementById("post-slug") as HTMLInputElement | null)?.value &&
+            target.lang === (document.getElementById("post-lang") as HTMLSelectElement | null)?.value;
+        }
+        const store = readDraftStore();
+        const savedDraft = store.drafts[scope];
+        const hasNewerEdit = !!savedDraft && savedDraft.revision !== submittedRevision;
+        const nextScope = getPostDraftScope(path, branch);
+        if (!localSaveFailed && submittedRevision && savedDraft?.revision === submittedRevision) {
+          delete store.drafts[scope];
+          localSaveFailed = !writeDraftStore(store, true);
+        }
+        if (sameEditor && !localSaveFailed) {
+          if (scope !== nextScope && hasNewerEdit) {
+            // 不覆盖目标恢复点；无法安全迁移时保留原草稿并提示。
+            if (store.drafts[nextScope] || savedDraft.revision !== lastEditorDraftRevision) localSaveFailed = true;
+            else {
+              store.drafts[nextScope] = { ...savedDraft, baseSha: savedSha || VERSION_UNKNOWN };
+              delete store.drafts[scope];
+              localSaveFailed = !writeDraftStore(store);
+            }
+          }
+          if (scope === nextScope && hasNewerEdit && savedDraft.baseSha === expected?.sha &&
+              savedDraft.revision === lastEditorDraftRevision) {
+            store.drafts[scope] = { ...savedDraft, baseSha: savedSha || VERSION_UNKNOWN };
+            localSaveFailed = !writeDraftStore(store, true);
+          }
+          if (!localSaveFailed) {
+            activePostVersion = { path, branch, sha: savedSha };
+            if (scope !== nextScope) editorEpoch += 1;
+            setActiveDraftScope(nextScope);
+            if (getSelectedPostPath() === selectedPath) setSelectedPostPath(path);
+          }
+        }
+        lastPublishedUrl = new URL(getRelativeLocaleUrl(lang, `/blog/${slug}`), window.location.origin).toString();
+        const verifyBtn = document.getElementById("verify-publish-btn");
+        if (verifyBtn instanceof HTMLElement) verifyBtn.hidden = false;
+        void loadPostList();
+        setMsg(
+          msgEl,
+          localSaveFailed
+            ? `仓库已提交 ${path}，但未能同步本地草稿；请先复制当前正文或重试草稿保存`
+            : hasNewerEdit
+              ? `已提交 ${path}；请求期间的新修改仍保留在本地草稿`
+              : `已提交，等待部署：${path}（点击「检查是否已上线」核验）`,
+          localSaveFailed,
+        );
+      } catch (error) {
+        setMsg(msgEl, `提交失败：${String(error)}。本地草稿仍在，可直接重试`, true);
+      }
+    });
+  });
+
+  // ===== 危险操作：自定义确认框 + 单次提交整目录删除 =====
+  let deleteController: ModalController | null = null;
+  let pendingDeleteTask: {
+    paths: string[];
+    action: (_paths: string[]) => Promise<void>;
+    onError: (_error: unknown) => void;
+    branch?: string;
+  } | null = null;
+  let deleteScanId = 0;
+
+  const openDeleteDialog = (
+    trigger: HTMLElement | null,
+    paths: string[],
+    description: string,
+    action: (_paths: string[]) => Promise<void>,
+    onError: (_error: unknown) => void = () => {},
+    branch = "",
+  ) => {
+    const dialog = document.getElementById("delete-confirm-dialog");
+    if (!(dialog instanceof HTMLElement)) {
+      if (window.confirm(`${description}（分支 ${branch}）\n${paths.join("\n")}`)) void action(paths).catch(onError);
+      return;
+    }
+    const title = dialog.querySelector("#delete-confirm-title");
+    const desc = dialog.querySelector("#delete-confirm-desc");
+    const list = dialog.querySelector("#delete-confirm-files");
+    const cancelBtn = dialog.querySelector("#delete-confirm-cancel");
+    const okBtn = dialog.querySelector("#delete-confirm-ok");
+    const backdrop = dialog.querySelector("[data-delete-cancel]");
+    if (!(desc instanceof HTMLElement) || !(okBtn instanceof HTMLButtonElement) || !(cancelBtn instanceof HTMLButtonElement)) return;
+
+    // 每次打开都替换整份任务，确认时只读取这一次的路径与回调
+    pendingDeleteTask = { paths: [...paths], action, onError, branch };
+    if (title) title.textContent = paths.length > 1 ? "确认删除整个目录" : "确认删除文章文件";
+    desc.textContent = `${description}${branch ? `（分支 ${branch}）` : ""}。共 ${paths.length} 个文件，取消不会产生任何改动。`;
+    if (list instanceof HTMLElement) {
+      list.replaceChildren();
+      paths.slice(0, 30).forEach((path) => {
+        const li = document.createElement("li");
+        li.textContent = path;
+        list.appendChild(li);
+      });
+      if (paths.length > 30) {
+        const li = document.createElement("li");
+        li.textContent = `……以及另外 ${paths.length - 30} 个文件`;
+        list.appendChild(li);
+      }
+    }
+
+    if (!deleteController) {
+      deleteController = createModalController(dialog, {
+        scrollLockKey: "delete-confirm",
+        initialFocus: () => cancelBtn, // 默认聚焦取消
+      });
+    }
+    if (!dialog.dataset.bound) {
+      cancelBtn.addEventListener("click", () => deleteController?.close());
+      backdrop?.addEventListener("click", () => deleteController?.close());
+      okBtn.addEventListener("click", async () => {
+        const task = pendingDeleteTask;
+        deleteController?.close();
+        if (!task) return;
+        if (task.branch && task.branch !== getBranch().trim()) {
+          task.onError(`删除已取消：确认时的分支是 ${task.branch}，当前已切换到 ${getBranch().trim()}，请重新扫描`);
+          return;
+        }
+        try {
+          await runExclusive(okBtn, () => task.action(task.paths));
+        } catch (error) {
+          task.onError(error);
+        }
+      });
+      dialog.dataset.bound = "1";
+    }
+    deleteController.open(trigger);
+  };
+
+  const requestDelete = async (event: Event, directory: boolean) => {
+    const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const msgEl = document.getElementById("post-msg");
+    const request = ++deleteScanId;
+    pendingDeleteTask = null;
+    deleteController?.close();
+    try {
+      savePendingEditorDraft();
+      const target = editorTargetSnapshot();
+      const { token, branch } = target;
+      const version = activePostVersion;
+      if (!token || !version || version.branch !== branch || (target.selectedPath && target.selectedPath !== version.path)) {
+        throw new Error("请先载入要删除的文章，再确认删除范围");
+      }
+      const path = directory ? version.path.slice(0, version.path.lastIndexOf("/")) : version.path;
+      setMsg(msgEl, "正在扫描待删除版本…");
+      const snapshot = await adminService.scanDeleteSnapshot(path, directory, token, branch);
+      if (request !== deleteScanId) return;
+      assertEditorTargetUnchanged(target);
+      if (snapshot.paths.length === 0) throw new Error(`未找到待删除文件：${path}`);
+      openDeleteDialog(
+        trigger,
+        snapshot.paths,
+        `删除${directory ? "目录" : "文件"} ${path}（版本 ${snapshot.commitSha.slice(0, 12)}；本地草稿保留）`,
+        async () => {
+          if (request !== deleteScanId) throw new Error("删除确认已失效，请重新扫描");
+          assertEditorTargetUnchanged(target);
+          setMsg(msgEl, "正在提交已确认的删除…");
+          await adminService.deleteFilesBatch(snapshot, `post: delete ${path}`, token, () => assertEditorTargetUnchanged(target));
+          await loadPostList();
+          setMsg(msgEl, `已提交删除：${path}（分支 ${branch}），本地草稿已保留`);
+        },
+        (error) => setMsg(msgEl, `删除未确认完成：${String(error)}。请重新扫描，不会逐文件续删`, true),
+        branch,
+      );
+    } catch (error) {
+      if (request === deleteScanId) setMsg(msgEl, String(error), true);
+    }
+  };
+  document.getElementById("delete-post-btn")?.addEventListener("click", (event) => void requestDelete(event, false));
+  document.getElementById("delete-post-all-btn")?.addEventListener("click", (event) => void requestDelete(event, true));
 }

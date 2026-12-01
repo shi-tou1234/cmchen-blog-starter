@@ -117,11 +117,34 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
 
       <!-- 操作按钮 -->
       <div class="flex flex-wrap gap-2 items-center pt-1">
-        <button id="open-preview-editor-btn" class="post-action-btn">预览编辑器</button>
-        <button id="apply-preview-content-btn" class="post-action-btn">从预览回填</button>
-        <button id="publish-post-btn" class="post-action-btn post-publish-btn">保存文章</button>
-        <button id="delete-post-btn" class="post-action-btn post-delete-btn">删除当前语言</button>
-        <button id="delete-post-all-btn" class="post-action-btn post-delete-btn">删除整个目录</button>
+        <button id="open-preview-editor-btn" type="button" class="post-action-btn">预览编辑器</button>
+        <button id="apply-preview-content-btn" type="button" class="post-action-btn">从预览回填</button>
+        <button id="publish-post-btn" type="button" class="post-action-btn post-publish-btn">保存文章</button>
+        <button id="verify-publish-btn" type="button" class="post-action-btn" hidden>检查是否已上线</button>
+        <button id="restore-draft-backup-btn" type="button" class="post-action-btn" hidden>恢复覆盖前的草稿</button>
+      </div>
+
+      <!-- 危险操作独立分区：路径与文件数在确认时展示，取消无副作用 -->
+      <div class="admin-danger-zone">
+        <p class="admin-danger-zone__title">危险操作</p>
+        <p class="admin-danger-zone__hint">删除会直接修改仓库文件，请先确认范围。</p>
+        <div class="flex flex-wrap gap-2">
+          <button id="delete-post-btn" type="button" class="post-action-btn post-delete-btn">删除当前语言</button>
+          <button id="delete-post-all-btn" type="button" class="post-action-btn post-delete-btn">删除整个目录</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="delete-confirm-dialog" class="admin-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-desc" aria-hidden="true" hidden inert>
+      <div class="admin-confirm-dialog__backdrop" data-delete-cancel></div>
+      <div class="admin-confirm-dialog__panel">
+        <h3 id="delete-confirm-title" class="text-lg font-semibold">确认删除</h3>
+        <p id="delete-confirm-desc" class="mt-2 text-sm text-[var(--text-color)]/80"></p>
+        <ul id="delete-confirm-files" class="admin-confirm-dialog__files"></ul>
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <button id="delete-confirm-cancel" type="button" class="post-action-btn">取消</button>
+          <button id="delete-confirm-ok" type="button" class="post-action-btn post-delete-btn">确认删除</button>
+        </div>
       </div>
     </div>
 
@@ -129,10 +152,11 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     <div class="post-preview-col">
       <div class="post-preview-header">
         <span class="text-sm font-medium">实时预览</span>
-        <span id="post-autosave-status" class="text-xs text-[var(--text-color)]/60"></span>
+        <span id="post-autosave-status" class="text-xs text-[var(--text-color)]/60" data-status="idle"></span>
+        <button id="post-autosave-retry" type="button" class="text-xs underline" hidden>重试保存</button>
       </div>
       <div class="post-preview-iframe-wrap">
-        <iframe id="post-preview-iframe" class="post-preview-iframe" src={previewEmbedUrl} title="文章预览"></iframe>
+        <iframe id="post-preview-iframe" class="post-preview-iframe" src={previewEmbedUrl} title="文章预览" loading="lazy"></iframe>
       </div>
     </div>
   </div>
@@ -452,6 +476,84 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     height: 100%;
     border: none;
   }
+
+  .admin-danger-zone {
+    margin-top: 1.2rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid color-mix(in srgb, #c0392b 45%, var(--border-color));
+    border-radius: 0.6rem;
+    background: color-mix(in srgb, #c0392b 6%, transparent);
+  }
+
+  .admin-danger-zone__title {
+    margin: 0;
+    font-weight: 700;
+    color: #c0392b;
+  }
+
+  .admin-danger-zone__hint {
+    margin: 0.25rem 0 0.7rem;
+    font-size: 0.82rem;
+    color: var(--text-color);
+    opacity: 0.75;
+  }
+
+  .admin-confirm-dialog {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-guide, 60);
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+
+  .admin-confirm-dialog[hidden] {
+    display: none;
+  }
+
+  .admin-confirm-dialog.is-open {
+    opacity: 1;
+  }
+
+  .admin-confirm-dialog__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+  }
+
+  .admin-confirm-dialog__panel {
+    position: relative;
+    width: min(92vw, 520px);
+    max-height: 80vh;
+    overflow: auto;
+    padding: 1.25rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.75rem;
+    background: var(--bg-color);
+    box-shadow: 0 12px 34px var(--shadow-color);
+    transform: translateY(6px);
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .admin-confirm-dialog.is-open .admin-confirm-dialog__panel {
+    transform: none;
+  }
+
+  .admin-confirm-dialog__files {
+    margin: 0.8rem 0 0;
+    padding-left: 1.2rem;
+    max-height: 12rem;
+    overflow: auto;
+    font-size: 0.8rem;
+    line-height: 1.7;
+    color: var(--text-color);
+    opacity: 0.8;
+  }
+
+  #post-autosave-status[data-status="saving"] { opacity: 0.7; }
+  #post-autosave-status[data-status="error"] { color: #c0392b; font-weight: 600; }
 
   /* 移动端：三栏改单栏 + Tab 切换 */
   @media (max-width: 1024px) {

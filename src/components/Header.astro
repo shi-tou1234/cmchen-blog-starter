@@ -78,21 +78,21 @@ const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
     <!-- tools -->
     <div class="header-tools shrink-0 col-start-3 flex flex-nowrap gap-2 pl-1 md:pl-2 py-2 justify-end z-30">
         <!-- Search -->
-        <button id="search-button" aria-label="搜索" class="hidden min-[380px]:flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] active:scale-90 rounded-lg hover:text-current border border-[var(--border-color)] transition-all duration-300">
+        <button id="search-button" aria-label="搜索" class="hidden min-[380px]:flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] press-feedback rounded-lg hover:text-current border border-[var(--border-color)]">
             <Icon name="fa6-solid:magnifying-glass" class="w-4 h-4" />
         </button>
         <!-- Dark Mode -->
-        <ThemeIcon class="hide-on-tiny flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] rounded-lg hover:text-current active:scale-90 border border-[var(--border-color)] transition-all duration-300"/>
+        <ThemeIcon class="hide-on-tiny flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] rounded-lg hover:text-current press-feedback border border-[var(--border-color)]"/>
         <!-- Font Size -->
         <div class="relative">
-          <FontSizeControl class="hide-on-tiny flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] rounded-lg hover:text-current active:scale-90 border border-[var(--border-color)] transition-all duration-300" />
+          <FontSizeControl class="hide-on-tiny flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] rounded-lg hover:text-current press-feedback border border-[var(--border-color)]" />
         </div>
         <!-- Email Copy -->
-        <button id="copy-email-btn" data-email={headerContact.email} title="复制邮箱" aria-label="复制邮箱" class="hide-on-tiny copy-email-action hidden min-[430px]:flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] active:scale-90 rounded-lg hover:text-current border border-[var(--border-color)] transition-all duration-300">
+        <button id="copy-email-btn" data-email={headerContact.email} title="复制邮箱" aria-label="复制邮箱" class="hide-on-tiny copy-email-action hidden min-[430px]:flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] press-feedback rounded-lg hover:text-current border border-[var(--border-color)]">
           <Icon name="fa6-solid:envelope" class="w-4 h-4" />
         </button>
         <!-- Blog Guide -->
-        <button id="blog-guide-open-btn" type="button" title="博客功能说明" aria-label="博客功能说明" class="hide-on-tiny inline-flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] active:scale-90 rounded-lg hover:text-current border border-[var(--border-color)] transition-all duration-300">
+        <button id="blog-guide-open-btn" type="button" title="博客功能说明" aria-label="博客功能说明" class="hide-on-tiny inline-flex items-center justify-center w-10 h-10 hover:bg-[var(--hover-bg-color)] press-feedback rounded-lg hover:text-current border border-[var(--border-color)]">
           <Icon name="fa6-solid:circle-question" class="w-4 h-4" />
         </button>
     </div>

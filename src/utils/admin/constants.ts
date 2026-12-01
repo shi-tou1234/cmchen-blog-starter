@@ -5,8 +5,13 @@ export const ADMIN_GH_TOKEN_KEY = "cmchen_admin_gh_token";
 export const ADMIN_GH_TOKEN_REMEMBER_KEY = "cmchen_admin_gh_token_remember";
 export const ADMIN_GH_BRANCH_KEY = "cmchen_admin_gh_branch";
 export const ADMIN_GH_API_URL_KEY = "cmchen_admin_api_url";
-export const ADMIN_PREVIEW_DRAFT_KEY = "cmchen_admin_preview_draft";
-export const ADMIN_PREVIEW_RESULT_KEY = "cmchen_admin_preview_result";
+export const getPreviewDraftKey = (sessionId: string) => `cmchen_admin_preview_draft:${sessionId}`;
+export const getPreviewResultKey = (sessionId: string) => `cmchen_admin_preview_result:${sessionId}`;
+export const getPreviewContentKey = (sessionId: string) => `markdown-preview-content:${sessionId}`;
+export const getActivePreviewSessionKey = (scope: string, branch: string) =>
+  `cmchen_admin_preview_session:${JSON.stringify([scope, branch])}`;
+// 编辑器草稿按「新建草稿/文章 + 语言」分别存恢复点，互不影响
+export const POST_DRAFT_STORE_KEY = "cmchen_admin_post_drafts_v2";
 // 登录失败限速（SEC-3）：localStorage 持久化失败计数与锁定截止时间
 export const LOGIN_ATTEMPTS_KEY = "cmchen_admin_login_attempts";
 // 已确认信任的自定义 API 代理源（SEC-5）：切换端点前需显式确认，避免 Token 被发往陌生地址

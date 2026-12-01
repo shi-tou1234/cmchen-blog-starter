@@ -1,6 +1,5 @@
 /**
  * 按压手感：给「本来就能点」的元素统一追加的类。
- * 按下缩到 0.98、150ms 过渡；配合 Tailwind 扫描（类名以字面量写在本文件里，不会被摇掉）。
- * 用法：import { PRESS } from "@utils/press"，再把类名拼进元素的 class。
+ * 按下 80ms 缩到 0.98，释放 120ms 回到当前状态；样式在 global.css 的 .press-feedback。
  */
-export const PRESS = "transition-transform duration-150 active:scale-[0.98]";
+export const PRESS = "press-feedback";

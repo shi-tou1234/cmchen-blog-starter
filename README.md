@@ -160,7 +160,7 @@ export default defineConfig({
 | 特质 | MBTI、专业、最近在做、最近读书 | `src/data/about-profile.ts` |
 | 工具链接 | 工具栏页的常用工具 / 网站卡片 | `src/data/tools-links.ts` |
 | 联系方式 | 页头 GitHub 链接与邮箱 | `src/data/header-contact.ts` |
-| 博客介绍 | 首次访问弹窗（新手指南）内容 | `src/data/blog-guide-content.ts` |
+| 博客介绍 | 手动打开的博客指南内容 | `src/data/blog-guide-content.ts` |
 
 #### 安全
 - 未设置密码时后台为开放访问，进入后页面会提示直接进入。
@@ -193,7 +193,7 @@ pnpm drift -- --json     # 机器可读，便于接脚本
 
 **为什么不做一键同步**：两边是双向漂移的，直接整目录覆盖会同时丢两样东西——模板里去个人化的改动被带回来，博客里没跟上的模板改进被冲掉。所以只提供审阅，合并仍需逐个文件判断。
 
-要指定别的博客路径：`pnpm drift -- --blog=../cmchen-blog`。
+可用 `--blog=<路径>` 和 `--starter=<路径>` 指定两个检出。
 
 ## 部署
 
@@ -206,7 +206,7 @@ pnpm drift -- --json     # 机器可读，便于接脚本
 
 ## 桌面版（Electron）
 
-本项目支持打包为三平台桌面应用（Windows / macOS / Linux）：**优先在线加载 GitHub Pages 线上站点（新文章即时可见，无需重新打包），断网或站点不可达时自动回落到打包时内置的离线快照**，中文搜索两种模式下均可用。
+本项目支持打包为三平台桌面应用（Windows / macOS / Linux）：**启动时先显示内置离线快照并探测 GitHub Pages。线上可用后，若已开始阅读，可自行决定何时切换**，中文搜索两种模式下均可用。
 
 ### GitHub Actions 自动发布（推荐）
 
@@ -289,7 +289,7 @@ pnpm run dist:electron
 
 ### 实现说明
 
-- 桌面壳基于 [Electron](https://www.electronjs.org/)，启动时探测线上站点（HEAD + 5 秒超时），可达即加载线上；不可达则用内置 `serve-handler` 在 127.0.0.1 随机端口托管打包时的离线快照
+- 桌面壳基于 [Electron](https://www.electronjs.org/)，启动时先用内置 `serve-handler` 在 127.0.0.1 随机端口托管离线快照，同时探测线上站点
 - 线上地址可用环境变量 `DESKTOP_ONLINE_URL` 覆盖（如换自定义域名）
 - 采用精简打包策略：staging 目录仅包含 `electron/main.js` + `dist/` + `serve-handler` 运行时依赖（约 12 个包），exe 体积约 **110MB**
 - 搜索（Pagefind）需要 http 源加载，两种模式均已处理

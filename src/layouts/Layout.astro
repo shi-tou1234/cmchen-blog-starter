@@ -71,8 +71,10 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
 
     <div id="global-progress-bar" class="global-progress-bar" aria-hidden="true"></div>
 
-    <div id="loading-overlay" aria-hidden="true">
-      <div class="loader"></div>
+    <div id="loading-overlay" class="route-loading" role="status" aria-live="polite" hidden>
+      <span class="route-loading__spinner" aria-hidden="true"></span>
+      <span id="route-loading-text">正在加载页面…</span>
+      <a id="route-loading-retry" href="#" data-astro-reload hidden>重新加载</a>
     </div>
 
     <slot />
@@ -81,16 +83,22 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
         let loaderTimeout;
         let loaderWatchdog;
         let pendingNavTarget = null;   // 本次 ClientRouter 导航的目标地址
+        let navStalled = false;        // 看门狗已给出重试入口、且导航仍未完成
         const NAV_STALL_MS = 6000;     // 导航挂起判定阈值
 
         function showLoadingOverlay() {
             const overlay = document.getElementById('loading-overlay');
-            if (overlay) overlay.style.display = 'flex';
+            if (!overlay) return;
+            overlay.hidden = false;
+            const text = document.getElementById('route-loading-text');
+            const retry = document.getElementById('route-loading-retry');
+            if (text) text.textContent = '正在加载页面…';
+            if (retry instanceof HTMLAnchorElement) retry.hidden = true;
         }
 
         function hideLoadingOverlay() {
             const overlay = document.getElementById('loading-overlay');
-            if (overlay) overlay.style.display = 'none';
+            if (overlay) overlay.hidden = true;
         }
 
         function clearLoaderTimers() {
@@ -108,20 +116,21 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
             }
             const isBlogPost = /\/blog\/.+/.test(window.location.pathname);
             if (!isBlogPost) {
-                progressBar.style.width = '0%';
+                progressBar.style.transform = 'scaleX(0)';
                 progressBar.classList.remove('is-visible');
                 progressTicking = false;
                 return;
             }
-            const scrollTop = window.scrollY;
-            const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+            const scrollTop = window.scrollY || document.documentElement.scrollTop;
+            const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
             if (docHeight <= 0) {
-                progressBar.style.width = '0%';
-                progressTicking = false;
-                return;
+              progressBar.style.transform = 'scaleX(0)';
+              progressTicking = false;
+              return;
             }
             const percent = Math.min(Math.max(Math.round((scrollTop / docHeight) * 100), 0), 100);
-            progressBar.style.width = `${percent}%`;
+            // scaleX 不触发布局，和目录百分比、回顶环共用同一份进度计算
+            progressBar.style.transform = `scaleX(${percent / 100})`;
             progressBar.classList.add('is-visible');
             progressTicking = false;
         }
@@ -139,6 +148,7 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
         // 1. 开始准备跳转
         document.addEventListener('astro:before-preparation', (event) => {
             clearLoaderTimers();
+            navStalled = false;
 
             // 记录目标地址，供挂起兜底使用（event.to 是 URL 对象）
             try {
@@ -154,23 +164,32 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
                 if (signal && typeof signal.addEventListener === 'function') {
                     signal.addEventListener('abort', () => {
                         clearLoaderTimers();
+                        navStalled = false;
                         hideLoadingOverlay();
                     }, { once: true });
                 }
-            } catch (_) {}
+            } catch (_) {
+                // 导航被取消时忽略，不影响正常加载流程
+            }
 
             loaderTimeout = setTimeout(() => {
               showLoadingOverlay();
             }, 200);
 
-            // 看门狗：超过阈值仍未完成 swap（导航挂起），降级为硬跳转，保证"点哪到哪"
+            // 看门狗：导航挂起时不再强行抢走页面，只给一个可操作的重试入口
             loaderWatchdog = setTimeout(() => {
-              hideLoadingOverlay();
+              navStalled = true;
+              const overlay = document.getElementById('loading-overlay');
+              const text = document.getElementById('route-loading-text');
+              const retry = document.getElementById('route-loading-retry');
               const dest = pendingNavTarget;
-              pendingNavTarget = null;
-              if (dest && dest !== window.location.pathname + window.location.search + window.location.hash) {
-                window.location.assign(dest);
+              if (text) text.textContent = '加载时间较长，你可以继续阅读当前页面';
+              if (retry instanceof HTMLAnchorElement) {
+                retry.hidden = !dest;
+                if (dest) retry.href = dest;
+                retry.style.pointerEvents = 'auto';
               }
+              if (overlay) overlay.hidden = false;
             }, NAV_STALL_MS);
         });
 
@@ -178,6 +197,7 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
         document.addEventListener('astro:after-swap', () => {
             clearLoaderTimers();
             pendingNavTarget = null;
+            navStalled = false;
             hideLoadingOverlay();
             updateGlobalProgress();
         });
@@ -186,13 +206,14 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
         document.addEventListener('astro:page-load', () => {
             clearLoaderTimers();
             pendingNavTarget = null;
+            navStalled = false;
             hideLoadingOverlay();
             updateGlobalProgress();
         });
 
         // 额外兜底：导航异常、脚本报错后恢复可交互状态
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
+          if (document.visibilityState === 'visible' && !navStalled) {
             hideLoadingOverlay();
           }
         });
@@ -211,11 +232,13 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     position: fixed;
     top: 0;
     left: 0;
-    width: 0%;
+    width: 100%;
     height: 4px;
+    transform: scaleX(0);
+    transform-origin: left center;
     background: linear-gradient(90deg, var(--link-color), color-mix(in srgb, var(--link-color) 60%, var(--text-color)));
     z-index: var(--z-top);
-    transition: width 0.1s linear;
+    transition: transform 0.1s linear;
     pointer-events: none;
     opacity: 0;
     box-shadow: 0 0 18px color-mix(in srgb, var(--link-color) 28%, transparent);
@@ -241,83 +264,54 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     }
   }
 
-  #loading-overlay {
+  /* 路由等待只给页顶轻提示：不盖住内容、不拦截点击，读者可继续阅读或点其它链接 */
+  .route-loading {
     position: fixed;
-    inset: 0;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    background-color: var(--overlay-bg);
+    top: calc(var(--header-height, 3.5rem) + 0.4rem);
+    left: 50%;
+    transform: translateX(-50%);
     z-index: var(--z-loading);
-    backdrop-filter: blur(2px);
-    animation: fadeInOverlay 0.3s ease-out;
-    /* 遮罩只作视觉提示，不得拦截点击：导航失败或变慢时保证用户仍可操作、可重试 */
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: min(92vw, 34rem);
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg-color) 92%, transparent);
+    color: var(--text-color);
+    font-size: 0.8rem;
+    box-shadow: 0 2px 12px var(--shadow-color);
     pointer-events: none;
   }
 
-  @keyframes fadeInOverlay {
-    from { opacity: 0; }
-    to { opacity: 1; }
+  .route-loading[hidden] {
+    display: none;
   }
 
-  .loader {
-    position: relative;
-    width: 120px;
-    height: 90px;
-    margin: 0 auto;
+  .route-loading a {
+    color: var(--link-color);
+    text-underline-offset: 2px;
   }
 
-  .loader:before {
-    content: "";
-    position: absolute;
-    bottom: 30px;
-    left: 50px;
-    height: 30px;
-    width: 30px;
+  .route-loading__spinner {
+    width: 0.7rem;
+    height: 0.7rem;
+    border: 2px solid color-mix(in srgb, var(--link-color) 30%, transparent);
+    border-top-color: var(--link-color);
     border-radius: 50%;
-    background: var(--link-color);
-    animation: loading-bounce 0.5s ease-in-out infinite alternate;
+    animation: route-spin 0.8s linear infinite;
+    flex: none;
   }
 
-  .loader:after {
-    content: "";
-    position: absolute;
-    right: 0;
-    top: 0;
-    height: 7px;
-    width: 45px;
-    border-radius: 4px;
-    box-shadow: 0 5px 0 var(--text-color), -35px 50px 0 var(--text-color), -70px 95px 0 var(--text-color);
-    animation: loading-step 1s ease-in-out infinite;
+  @keyframes route-spin {
+    to { transform: rotate(360deg); }
   }
 
-  @keyframes loading-bounce {
-    0% {
-      transform: scale(1, 0.7);
-    }
-    40% {
-      transform: scale(0.8, 1.2);
-    }
-    60% {
-      transform: scale(1, 1);
-    }
-    100% {
-      bottom: 140px;
-    }
-  }
-
-  @keyframes loading-step {
-    0% {
-      box-shadow: 0 10px 0 rgba(0, 0, 0, 0),
-                 0 10px 0 var(--text-color),
-                 -35px 50px 0 var(--text-color),
-                 -70px 90px 0 var(--text-color);
-    }
-    100% {
-      box-shadow: 0 10px 0 var(--text-color),
-                 -35px 50px 0 var(--text-color),
-                 -70px 90px 0 var(--text-color),
-                 -70px 90px 0 rgba(0, 0, 0, 0);
+  @media (prefers-reduced-motion: reduce) {
+    .route-loading__spinner {
+      animation: none;
+      border-top-color: transparent;
     }
   }
 </style>

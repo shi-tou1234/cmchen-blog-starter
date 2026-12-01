@@ -8,7 +8,6 @@ import {
   setSessionProof,
   clearSessionProof,
   hasValidSession,
-  hasPasswordConfigured,
 } from "./core";
 import { deriveSessionProof } from "@/utils/admin-service";
 import { LOGIN_ATTEMPTS_KEY } from "./constants";
@@ -57,33 +56,45 @@ export function initLoginHandlers(loadPostList: () => Promise<void>) {
   const loginBtn = document.getElementById("login-btn") as HTMLButtonElement | null;
   const passwordInput = document.getElementById("admin-password") as HTMLInputElement | null;
 
-  // 会话凭据格式合法才自动解锁面板（SEC-2：固定值 "1" 不再被认可）
-  if (hasValidSession()) {
-    unlockPanel();
-  }
+  const oldPasswordInput = document.querySelector<HTMLInputElement>("#old-password");
+  const hint = document.getElementById("security-hint");
+  const changeButton = document.querySelector<HTMLButtonElement>("#change-password-btn");
+  const updateSecurityForm = () => {
+    const state = adminService.getSecurityState();
+    if (oldPasswordInput) oldPasswordInput.disabled = state !== "configured";
+    if (changeButton) changeButton.disabled = state === "unavailable";
+    if (hint) {
+      hint.textContent = state === "unconfigured"
+        ? "首次配置请先在「GitHub」页填写有写入权限的 Token，再设置新密码。"
+        : "修改密码需要当前密码和有写入权限的 GitHub Token。";
+    }
+  };
 
-  // 安全配置加载完成前禁用登录按钮，避免手快时拿空数据误判「密码错误」
+  const enterAdmin = () => {
+    if (!loginBtn?.isConnected) return;
+    unlockPanel();
+    document.dispatchEvent(new CustomEvent("admin:login-success"));
+    loadPostList().catch((error) => {
+      setMsg(document.getElementById("post-msg"), String(error), true);
+    });
+  };
+
   if (loginBtn) loginBtn.disabled = true;
-  loadSecurityConfig().finally(() => {
-    if (loginBtn) loginBtn.disabled = false;
-    document.dispatchEvent(
-      new CustomEvent("admin:security-ready", {
-        detail: { hasPassword: hasPasswordConfigured() },
-      }),
-    );
-    // 未设置密码时无需登录，直接进入后台，进入后可在「安全」页设置密码
-    if (!hasPasswordConfigured()) {
-      setMsg(loginMsg, "当前未设置后台密码，已直接进入后台，可在「安全」页设置密码。");
-      unlockPanel();
-      document.dispatchEvent(new CustomEvent("admin:login-success"));
-      loadPostList().catch((error) => {
-        setMsg(document.getElementById("post-msg"), String(error), true);
-      });
+  void loadSecurityConfig().then(() => {
+    if (!loginBtn?.isConnected) return;
+    const state = adminService.getSecurityState();
+    updateSecurityForm();
+    if (state === "unavailable") {
+      setMsg(loginMsg, "无法读取后台安全配置，请检查部署后刷新。", true);
       return;
     }
-    // 旧配置迭代次数偏低（SEC-1）：提示改一次密码即可升级到 600k 迭代
+    if (state === "unconfigured" || hasValidSession()) {
+      enterAdmin();
+      return;
+    }
+    loginBtn.disabled = false;
     if (adminService.isSecurityOutdated()) {
-      setMsg(loginMsg, "安全提示：当前密码哈希强度偏低，建议尽快在「安全设置」中修改一次密码完成升级（不影响本次登录）");
+      setMsg(loginMsg, "当前密码哈希使用较早的参数，修改密码后将升级。");
     }
   });
 
@@ -114,12 +125,7 @@ export function initLoginHandlers(loadPostList: () => Promise<void>) {
         }
       }
       setMsg(loginMsg, "登录成功");
-      unlockPanel();
-      // 通知布局层登录成功（AdminLayout 会切换到文章 Tab）
-      document.dispatchEvent(new CustomEvent("admin:login-success"));
-      loadPostList().catch((error) => {
-        setMsg(document.getElementById("post-msg"), String(error), true);
-      });
+      enterAdmin();
     } else {
       const next: AttemptState = { fails: state.fails + 1, lockedUntil: 0 };
       if (next.fails >= MAX_FAILS_BEFORE_LOCK) {
@@ -133,7 +139,8 @@ export function initLoginHandlers(loadPostList: () => Promise<void>) {
     }
   });
 
-  document.getElementById("change-password-btn")?.addEventListener("click", async () => {
+  changeButton?.addEventListener("click", async () => {
+    changeButton.disabled = true;
     const msgEl = document.getElementById("pwd-msg");
     try {
       const oldPwd = (document.getElementById("old-password") as HTMLInputElement | null)?.value || "";
@@ -153,13 +160,15 @@ export function initLoginHandlers(loadPostList: () => Promise<void>) {
         branch
       });
 
-      setMsg(msgEl, "密码修改成功，已全站生效（跨设备统一）");
+      setMsg(msgEl, "密码已写入仓库，部署完成后将在各设备生效。");
       const oldInput = document.getElementById("old-password") as HTMLInputElement | null;
       const newInput = document.getElementById("new-password") as HTMLInputElement | null;
       if (oldInput) oldInput.value = "";
       if (newInput) newInput.value = "";
     } catch (error) {
       setMsg(msgEl, `修改失败：${error instanceof Error ? error.message : String(error)}`, true);
+    } finally {
+      updateSecurityForm();
     }
   });
 }

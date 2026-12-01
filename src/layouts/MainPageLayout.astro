@@ -45,7 +45,7 @@ const navToolsLabel = '工具栏';
       <slot />
     </main>
 
-    <div id="blog-guide-modal" class="hidden fixed inset-0 z-[var(--z-guide)]" role="dialog" aria-modal="true" aria-labelledby="blog-guide-title">
+    <div id="blog-guide-modal" class="hidden fixed inset-0 z-[var(--z-guide)]" role="dialog" aria-modal="true" aria-labelledby="blog-guide-title" aria-hidden="true" inert>
       <div id="blog-guide-mask" class="absolute inset-0 bg-black/30 backdrop-blur-[2px]"></div>
       <div class="relative z-10 h-full overflow-y-auto px-4 pt-24 pb-6 md:pt-28">
       <div class="blog-guide-panel mx-auto w-[min(94vw,920px)] rounded-xl border border-[var(--border-color)] bg-[var(--surface-card)] p-6 text-[var(--text-color)] shadow-[0_8px_24px_var(--shadow-color)]">
@@ -126,7 +126,7 @@ const navToolsLabel = '工具栏';
     <Search />
     <KeyboardShortcuts />
 
-    <button id="backtop-global" title="回到顶部" class="fixed bottom-[8vh] right-6 w-10 h-10 rounded-full bg-[--bg-color] cursor-pointer items-center justify-center z-[var(--z-backtop)] transition-all duration-300 opacity-90 border-0 hover:scale-110 active:scale-90 hover:shadow-[0_4px_15px_color-mix(in_srgb,var(--link-color)_35%,transparent)]" style="display:none">
+    <button id="backtop-global" title="回到顶部" class="fixed bottom-[8vh] right-6 w-10 h-10 rounded-full bg-[--bg-color] cursor-pointer items-center justify-center z-[var(--z-backtop)] transition-all duration-300 opacity-90 border-0 hover:scale-110 press-feedback hover:shadow-[0_4px_15px_color-mix(in_srgb,var(--link-color)_35%,transparent)]" style="display:none">
       <svg class="absolute top-0 left-0 w-full h-full -rotate-90" viewBox="0 0 48 48">
         <circle id="circle-global" cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2"></circle>
         <circle id="progress-circle-global" cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="0 125.6" stroke-linecap="round"></circle>
@@ -138,8 +138,9 @@ const navToolsLabel = '工具栏';
 
 
 <script>
-  // 打包脚本：把 trapFocus 挂到 window，供下方 define:vars 内联脚本使用（内联脚本不能写 import）
-  import { trapFocus } from "../utils/modal";
+  // define:vars 内联脚本不能写 import，由这里的模块脚本把统一弹层 API 挂到 window
+  import { createModalController, setBodyScrollLocked, trapFocus } from "../utils/modal";
+  (window as any).__blogModalApi = { createModalController, setBodyScrollLocked, trapFocus };
   (window as any).__blogTrapFocus = trapFocus;
 </script>
 
@@ -155,21 +156,6 @@ const navToolsLabel = '工具栏';
   }
 
   const blogUpdateSeenVersionKey = "cmchen_blog_update_seen_version_v1";
-  const guideHideDuration = 260;
-  let guideHideTimer = null;
-  let updateHideTimer = null;
-
-  function setPageScrollLocked(locked) {
-    if (locked) {
-      document.documentElement.style.overflow = "hidden";
-      document.body.style.overflow = "hidden";
-      document.body.style.touchAction = "none";
-    } else {
-      document.documentElement.style.overflow = "";
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-    }
-  }
 
   function safeStorageGet(key) {
     try {
@@ -188,44 +174,8 @@ const navToolsLabel = '工具栏';
     }
   }
 
-  function syncPageScrollLock() {
-    const guideOpen = document.getElementById("blog-guide-modal")?.classList.contains("is-open");
-    const updateOpen = document.getElementById("blog-update-modal")?.classList.contains("is-open");
-    setPageScrollLocked(Boolean(guideOpen || updateOpen));
-  }
-
   function shouldEnableGuide() {
     return !window.location.pathname.includes("/admin");
-  }
-
-  function setGuideVisible(visible) {
-    const modal = document.getElementById("blog-guide-modal");
-    const openBtn = document.getElementById("blog-guide-open-btn");
-    if (!modal || !openBtn) return;
-
-    if (guideHideTimer) {
-      clearTimeout(guideHideTimer);
-      guideHideTimer = null;
-    }
-
-    if (visible) {
-      modal.classList.remove("hidden");
-      requestAnimationFrame(() => {
-        modal.classList.add("is-open");
-        syncPageScrollLock();
-      });
-      // 打开后把焦点移进弹窗
-      const closeBtn = document.getElementById("blog-guide-close-btn");
-      if (closeBtn) closeBtn.focus();
-    } else {
-      modal.classList.remove("is-open");
-      guideHideTimer = setTimeout(() => {
-        if (!modal.classList.contains("is-open")) {
-          modal.classList.add("hidden");
-        }
-      }, guideHideDuration);
-      syncPageScrollLock();
-    }
   }
 
   function shouldEnableUpdateNotice() {
@@ -234,31 +184,66 @@ const navToolsLabel = '工具栏';
     return path === "/" || path === "/zh-cn";
   }
 
-  function setUpdateNoticeVisible(visible) {
-    const modal = document.getElementById("blog-update-modal");
-    if (!modal) return;
+  function getGuideController(modal) {
+    const api = window.__blogModalApi;
+    if (!api) return null;
+    return api.createModalController(modal, {
+      hiddenClass: "hidden",
+      scrollLockKey: "guide",
+      initialFocus: () => document.getElementById("blog-guide-close-btn"),
+    });
+  }
 
-    if (updateHideTimer) {
-      clearTimeout(updateHideTimer);
-      updateHideTimer = null;
-    }
+  function initBlogGuide() {
+    const modal = document.getElementById("blog-guide-modal");
+    const openBtn = document.getElementById("blog-guide-open-btn");
+    const closeBtn = document.getElementById("blog-guide-close-btn");
+    const mask = document.getElementById("blog-guide-mask");
+    if (!(modal instanceof HTMLElement) || !(openBtn instanceof HTMLElement) || !(closeBtn instanceof HTMLElement) || !mask) return;
 
-    if (visible) {
-      modal.classList.remove("hidden");
-      requestAnimationFrame(() => {
-        modal.classList.add("is-open");
-        syncPageScrollLock();
-      });
+    if (!shouldEnableGuide()) {
+      modal.classList.add("hidden");
+      openBtn.classList.add("hidden");
+      window.__blogModalApi?.setBodyScrollLocked("guide", false);
       return;
     }
 
-    modal.classList.remove("is-open");
-    updateHideTimer = setTimeout(() => {
-      if (!modal.classList.contains("is-open")) {
-        modal.classList.add("hidden");
-      }
-    }, guideHideDuration);
-    syncPageScrollLock();
+    openBtn.classList.add("inline-flex");
+    openBtn.classList.remove("hidden");
+    openBtn.setAttribute("aria-haspopup", "dialog");
+
+    const controller = getGuideController(modal);
+    if (!controller) return;
+
+    if (!openBtn.dataset.bound) {
+      openBtn.addEventListener("click", () => controller.open(openBtn));
+      openBtn.dataset.bound = "1";
+    }
+    if (!modal.dataset.openBound) {
+      modal.addEventListener("blog-guide:open", (event) => controller.open(event.detail));
+      modal.dataset.openBound = "1";
+    }
+    if (!closeBtn.dataset.bound) {
+      closeBtn.addEventListener("click", () => controller.close());
+      closeBtn.dataset.bound = "1";
+    }
+    if (!mask.dataset.bound) {
+      mask.addEventListener("click", () => controller.close());
+      mask.dataset.bound = "1";
+    }
+    // 指南只由读者触发，不再首次访问自动弹出；关闭后焦点由 controller 归还入口
+  }
+
+  function getUpdateController(modal) {
+    const api = window.__blogModalApi;
+    if (!api) return null;
+    return api.createModalController(modal, {
+      hiddenClass: "hidden",
+      scrollLockKey: "update",
+      exitDelay: 260,
+      initialFocus: () => document.getElementById("blog-update-close-btn"),
+      onClose: () => safeStorageSet(blogUpdateSeenVersionKey, updateNotice.version),
+    });
   }
 
   function initBlogUpdateNotice() {
@@ -267,104 +252,43 @@ const navToolsLabel = '工具栏';
     const ignoreBtn = document.getElementById("blog-update-ignore-btn");
     const jumpBtn = document.getElementById("blog-update-jump-btn");
     const mask = document.getElementById("blog-update-mask");
-    if (!modal || !closeBtn || !ignoreBtn || !jumpBtn || !mask || !updateNotice) return;
+    if (!(modal instanceof HTMLElement) || !updateNotice) return;
+
+    const controller = getUpdateController(modal);
+    if (!controller) return;
 
     if (!shouldEnableUpdateNotice()) {
-      modal.classList.add("hidden");
-      syncPageScrollLock();
+      controller.close();
       return;
     }
 
     const seenVersion = safeStorageGet(blogUpdateSeenVersionKey) || "";
-    const shouldOpen = seenVersion !== updateNotice.version;
-    setUpdateNoticeVisible(shouldOpen);
-
-    const markSeen = () => {
-      safeStorageSet(blogUpdateSeenVersionKey, updateNotice.version);
-    };
-
-    const closeNotice = () => {
-      markSeen();
-      setUpdateNoticeVisible(false);
-    };
-
-    if (!closeBtn.dataset.bound) {
-      closeBtn.addEventListener("click", closeNotice);
-      closeBtn.dataset.bound = "1";
-    }
-
-    if (!ignoreBtn.dataset.bound) {
-      ignoreBtn.addEventListener("click", closeNotice);
-      ignoreBtn.dataset.bound = "1";
-    }
-
-    if (!mask.dataset.bound) {
-      mask.addEventListener("click", closeNotice);
-      mask.dataset.bound = "1";
-    }
-
-    if (!jumpBtn.dataset.bound) {
-      jumpBtn.addEventListener("click", () => {
-        markSeen();
-      });
-      jumpBtn.dataset.bound = "1";
-    }
-  }
-
-  function initBlogGuide() {
-    const modal = document.getElementById("blog-guide-modal");
-    const openBtn = document.getElementById("blog-guide-open-btn");
-    const closeBtn = document.getElementById("blog-guide-close-btn");
-    const mask = document.getElementById("blog-guide-mask");
-    if (!modal || !openBtn || !closeBtn || !mask) return;
-
-    if (!shouldEnableGuide()) {
-      modal.classList.add("hidden");
-      openBtn.classList.add("hidden");
-      setPageScrollLocked(false);
+    if (seenVersion === updateNotice.version) {
+      controller.close();
       return;
     }
 
-    openBtn.classList.add("inline-flex");
-    openBtn.classList.remove("hidden");
-    setGuideVisible(false);
+    const markSeen = () => safeStorageSet(blogUpdateSeenVersionKey, updateNotice.version);
+    const closeNotice = () => controller.close();
 
-    if (!openBtn.dataset.bound) {
-      openBtn.addEventListener("click", () => setGuideVisible(true));
-      openBtn.dataset.bound = "1";
-    }
-
-    const closeGuide = () => {
-      setGuideVisible(false);
-    };
-
-    if (!closeBtn.dataset.bound) {
-      closeBtn.addEventListener("click", closeGuide);
+    if (closeBtn instanceof HTMLElement && !closeBtn.dataset.bound) {
+      closeBtn.addEventListener("click", closeNotice);
       closeBtn.dataset.bound = "1";
     }
-
-    if (!mask.dataset.bound) {
-      mask.addEventListener("click", closeGuide);
+    if (ignoreBtn instanceof HTMLElement && !ignoreBtn.dataset.bound) {
+      ignoreBtn.addEventListener("click", closeNotice);
+      ignoreBtn.dataset.bound = "1";
+    }
+    if (mask instanceof HTMLElement && !mask.dataset.bound) {
+      mask.addEventListener("click", closeNotice);
       mask.dataset.bound = "1";
     }
-
-    // Esc 关闭 + 焦点圈住（弹窗打开时才生效）
-    const oldGuideKeydownHandler = window.__blogGuideKeydownHandler;
-    if (oldGuideKeydownHandler) {
-      document.removeEventListener("keydown", oldGuideKeydownHandler);
+    if (jumpBtn instanceof HTMLElement && !jumpBtn.dataset.bound) {
+      jumpBtn.addEventListener("click", markSeen);
+      jumpBtn.dataset.bound = "1";
     }
-    const handleGuideKeydown = (event) => {
-      if (!modal.classList.contains("is-open")) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeGuide();
-        openBtn.focus();
-        return;
-      }
-      window.__blogTrapFocus?.(modal, event);
-    };
-    document.addEventListener("keydown", handleGuideKeydown);
-    window.__blogGuideKeydownHandler = handleGuideKeydown;
+
+    controller.open();
   }
 
   const safeInitGuide = () => {
@@ -383,12 +307,15 @@ const navToolsLabel = '工具栏';
     }
   };
 
-  safeInitGuide();
-  safeInitUpdateNotice();
-  document.addEventListener("astro:page-load", safeInitGuide);
-  document.addEventListener("astro:page-load", safeInitUpdateNotice);
-  document.addEventListener("astro:after-swap", safeInitGuide);
-  document.addEventListener("astro:after-swap", safeInitUpdateNotice);
+  const initAll = () => {
+    safeInitGuide();
+    safeInitUpdateNotice();
+  };
+  // 模块脚本（提供 __blogModalApi）是 deferred，DOMContentLoaded 时才可用
+  document.addEventListener("DOMContentLoaded", initAll);
+  document.addEventListener("astro:page-load", initAll);
+  document.addEventListener("astro:after-swap", initAll);
+  if (document.readyState !== "loading") initAll();
 </script>
 
 <script>
@@ -397,12 +324,10 @@ const navToolsLabel = '工具栏';
   function initGlobalBackTop() {
     if (document.querySelector('.post-right-sidebar')) return;
 
-    var btn = document.getElementById('backtop-global');
-    if (btn) btn.style.display = 'flex';
-
     initBackToTop(
       document.getElementById('backtop-global'),
-      document.getElementById('progress-circle-global')
+      document.getElementById('progress-circle-global'),
+      { shownDisplay: 'flex' }
     );
   }
 
@@ -504,7 +429,7 @@ const navToolsLabel = '工具栏';
   text-decoration: none;
   color: var(--text-color);
   opacity: 0.5;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 120ms ease, transform 120ms ease, background-color 120ms ease;
   -webkit-tap-highlight-color: transparent;
   border-radius: 0.5rem;
   flex-shrink: 0;
@@ -517,7 +442,8 @@ const navToolsLabel = '工具栏';
 }
 
 .mobile-bottom-nav__link:active {
-  transform: scale(0.92);
+  transform: scale(0.98);
+  transition-duration: 80ms;
 }
 
 .mobile-bottom-nav__icon {

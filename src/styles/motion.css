@@ -1,12 +1,12 @@
-/* motion.css —— 弹层/抽屉/提示条的退场动画 + 全站减弱动效开关
-   谁在用：misc/Search.astro（弹层）、misc/DerivationPopup.astro（浮层），
-   两者各自 import 本文件，并在根元素上标一个类名：anim-fade-out / anim-sheet-out。
-   播放时机由下面每条规则自带的「关闭态闸门」决定：开着不播，只在脚本摘掉开启态标记的那一段播，
-   播完由组件原有的延时定时器做真隐藏（display:none / opacity-0）。
-   为什么不写成裸的 `.anim-fade-out { animation: ... }`：类名是静态写在标记里的，
-   无条件播放会在「打开的那一帧」和「首次渲染」就被触发（元素此刻本该是隐藏的，动画 from 状态会把它照亮），
-   所以退场类必须和关闭态条件写在同一条选择器里。
-   三个组件文件里只允许出现 import 行与类名，本文件不改任何组件脚本。 */
+/* motion.css —— 全站共用的动效节奏与减弱动效开关
+   主站与独立预览都使用这套节奏；具体组件只负责自己的差异化表现。
+   弹层的可见性/焦点/滚动锁由 utils/modal.ts 统一管理，退场只做视觉过渡。 */
+
+/* 主题切换：轻量颜色过渡，可随时反向；不做全屏快照揭示 */
+html.theme-transition,
+html.theme-transition body {
+  transition: background-color 180ms ease, color 180ms ease;
+}
 
 /* ===== 1) 全局减弱动效：系统开了「减少动态效果」就把动效压到几乎为 0 =====
    注：animation-iteration-count 是「次数」不是「时长」，写 0.01ms 是非法值会被整条丢掉，
@@ -21,17 +21,16 @@
   }
 }
 
-/* ===== 2) 三条退场关键帧 ===== */
-
-/* 淡出 160ms —— 搜索弹层 */
-@keyframes anim-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
+/* ===== 2) 共用节奏 ===== */
+:root {
+  --motion-press: 80ms;
+  --motion-release: 120ms;
+  --motion-enter: 180ms;
+  --motion-exit: 140ms;
+  --motion-ease: cubic-bezier(.2, .8, .2, 1);
 }
+
+/* ===== 3) 退场关键帧 ===== */
 
 /* 下沉淡出 220ms —— 公式推导浮层（浮层关闭时本来就是往下退 4px，这里顺着走） */
 @keyframes anim-sheet-out {
@@ -45,16 +44,7 @@
   }
 }
 
-/* ===== 3) 退场类的生效时机（各组件的关闭态） ===== */
-
-/* 搜索弹层 #search-modal：
-   关闭 = 脚本给 .search-modal-content 加回 .opacity-0（下一帧才摘掉），根元素到 300ms 才加 .opacity-0。
-   闸门要求根元素「还没 .opacity-0」，所以首屏（根元素带 .opacity-0）不会误播；
-   动画 160ms 播完到 300ms 真隐藏之间根元素已经看不见，先收掉指针事件，免得看不见的遮罩还挡点击。 */
-#search-modal.anim-fade-out:not(.opacity-0):has(.search-modal-content.opacity-0) {
-  animation: anim-fade-out 160ms ease both;
-  pointer-events: none;
-}
+/* ===== 4) 退场类的生效时机（各组件的关闭态） ===== */
 
 /* 公式推导浮层 .derivation-popup：
    关闭 = 脚本摘掉 .is-visible，元素一直留在 DOM（原 CSS 过渡 0.32s）。

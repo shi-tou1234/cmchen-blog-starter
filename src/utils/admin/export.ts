@@ -11,6 +11,25 @@ import {
   parsePostFrontmatter,
 } from "./core";
 
+async function withTimeout<T>(work: Promise<T>, ms: number, message: string, signal: AbortSignal): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason);
+        if (signal.aborted) return abort();
+        signal.addEventListener("abort", abort, { once: true });
+        timer = setTimeout(() => reject(new Error(message)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+}
+
 function escapeCsvField(value: string) {
   const str = String(value || "");
   if (str.includes(",") || str.includes('"') || str.includes("\n")) {
@@ -30,8 +49,9 @@ function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-async function exportPosts(format: "csv" | "markdown") {
-  const msgEl = document.getElementById("export-msg");
+type ExportFormat = "csv" | "markdown";
+
+async function exportPosts(format: ExportFormat, msgEl: HTMLElement | null, lifetime: AbortSignal) {
   const progressWrap = document.getElementById("export-progress-wrap");
   const progressBar = document.getElementById("export-progress-bar");
   const progressText = document.getElementById("export-progress-text");
@@ -49,68 +69,53 @@ async function exportPosts(format: "csv" | "markdown") {
   if (progressBar) progressBar.style.width = "0%";
   if (progressText) progressText.textContent = "0 / 0";
 
-  let JSZip: any;
-  try {
-    // 类型声明见 src/types/jszip-cdn.d.ts
-    JSZip = (await import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm')).default;
-  } catch {
-    setMsg(msgEl, "JSZip 库加载失败，请检查网络连接", true);
-    if (progressWrap) progressWrap.classList.add("hidden");
-    return;
-  }
+  // 类型声明见 src/types/jszip-cdn.d.ts
+  const { default: JSZip } = await withTimeout(
+    import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm').catch(() => {
+      throw new Error("JSZip 库加载失败，请检查网络连接");
+    }),
+    15000,
+    "JSZip 库加载超时，请重试",
+    lifetime,
+  );
+  lifetime.throwIfAborted();
 
   setMsg(msgEl, "正在获取文章列表...");
-
-  let entries: { path: string; slug: string; lang: string }[];
-  try {
-    entries = await listBlogMarkdownEntries(token, branch);
-  } catch (error) {
-    setMsg(msgEl, `获取文章列表失败：${error instanceof Error ? error.message : String(error)}`, true);
-    if (progressWrap) progressWrap.classList.add("hidden");
-    return;
-  }
-
-  if (entries.length === 0) {
-    setMsg(msgEl, "没有找到可导出的文章", true);
-    if (progressWrap) progressWrap.classList.add("hidden");
-    return;
-  }
+  const entries = await withTimeout(listBlogMarkdownEntries(token, branch), 30000, "获取文章列表超时，请重试", lifetime);
+  lifetime.throwIfAborted();
+  if (entries.length === 0) throw new Error("没有找到可导出的文章");
 
   setMsg(msgEl, `正在获取 ${entries.length} 篇文章内容...`);
   if (progressText) progressText.textContent = `0 / ${entries.length}`;
 
-  const posts: { path: string; slug: string; lang: string; markdown: string }[] = [];
   const total = entries.length;
+  const posts: ((typeof entries)[number] & { markdown: string })[] = [];
+  const failed: string[] = [];
+  let nextIndex = 0;
   let completed = 0;
-  const CONCURRENCY = 6;
-  const entryQueue = [...entries];
-  const processEntry = async (entry: { path: string; slug: string; lang: string }) => {
-    try {
-      const meta = await getFileMeta(entry.path, token, branch);
-      if (meta?.content) {
-        const rawMarkdown = decodeFileContent(meta.content);
-        posts.push({ ...entry, markdown: rawMarkdown });
+  const entryWorkers = Array.from({ length: Math.min(6, total) }, async () => {
+    while (!lifetime.aborted && nextIndex < total) {
+      const index = nextIndex++;
+      const entry = entries[index];
+      try {
+        const meta = await withTimeout(getFileMeta(entry.path, token, branch), 15000, "获取文章正文超时", lifetime);
+        if (lifetime.aborted) return;
+        if (typeof meta?.content !== "string") throw new Error("文章正文不可用");
+        posts[index] = { ...entry, markdown: decodeFileContent(meta.content) };
+      } catch {
+        if (lifetime.aborted) return;
+        failed.push(entry.path);
       }
-    } catch {
-      posts.push({ ...entry, markdown: "# 加载失败\n\n无法获取此文章内容。" });
+      completed++;
+      if (progressBar) progressBar.style.width = `${Math.round((completed / total) * 100)}%`;
+      if (progressText) progressText.textContent = `${completed} / ${total}`;
     }
-    completed++;
-    const pct = Math.round((completed / total) * 100);
-    if (progressBar) progressBar.style.width = `${pct}%`;
-    if (progressText) progressText.textContent = `${completed} / ${total}`;
-  };
-  const entryWorkers: Promise<void>[] = [];
-  const runEntryWorker = async () => {
-    while (entryQueue.length > 0) {
-      const entry = entryQueue.shift();
-      if (!entry) break;
-      await processEntry(entry);
-    }
-  };
-  for (let i = 0; i < Math.min(CONCURRENCY, entries.length); i++) {
-    entryWorkers.push(runEntryWorker());
+  });
+  await withTimeout(Promise.all(entryWorkers), 60000, "获取文章正文超时，请重试", lifetime);
+  lifetime.throwIfAborted();
+  if (failed.length) {
+    throw new Error(`有 ${failed.length} 篇文章未能读取（如 ${failed[0]}），未生成不完整的压缩包，请重试`);
   }
-  await Promise.all(entryWorkers);
 
   setMsg(msgEl, "正在生成压缩包...");
   const zip = new JSZip();
@@ -143,18 +148,47 @@ async function exportPosts(format: "csv" | "markdown") {
     }
   }
 
-  const zipBlob = await zip.generateAsync({ type: "blob" });
-  downloadBlob(zipBlob, `blog-export-${Date.now()}.zip`);
+  const zipBlob = await withTimeout(zip.generateAsync({ type: "blob" }), 30000, "生成压缩包超时，请重试", lifetime);
+  lifetime.throwIfAborted();
+  downloadBlob(zipBlob as Blob, `blog-export-${Date.now()}.zip`);
   setMsg(msgEl, `导出成功：${posts.length} 篇文章已打包为 ZIP（按语言分目录，每篇独立文件）`);
-  if (progressWrap) progressWrap.classList.add("hidden");
 }
 
 export function initExportHandlers() {
-  document.getElementById("export-csv-btn")?.addEventListener("click", async () => {
-    await exportPosts("csv");
-  });
+  const csvButton = document.querySelector<HTMLButtonElement>("#export-csv-btn");
+  const markdownButton = document.querySelector<HTMLButtonElement>("#export-markdown-btn");
+  if (!csvButton || !markdownButton || csvButton.dataset.exportBound === "true") return;
+  csvButton.dataset.exportBound = "true";
+  const buttons = [csvButton, markdownButton];
+  const msgEl = document.getElementById("export-msg");
+  const progressWrap = document.getElementById("export-progress-wrap");
+  let running = false;
+  const runExport = async (format: ExportFormat) => {
+    if (running) return;
+    running = true;
+    const lifetime = new AbortController();
+    document.addEventListener("astro:before-swap", () => lifetime.abort(), { signal: lifetime.signal });
+    for (const button of buttons) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+    }
+    try {
+      await exportPosts(format, msgEl, lifetime.signal);
+    } catch (error) {
+      if (!lifetime.signal.aborted) {
+        setMsg(msgEl, `导出失败：${error instanceof Error ? error.message : String(error)}`, true);
+      }
+    } finally {
+      lifetime.abort();
+      running = false;
+      progressWrap?.classList.add("hidden");
+      for (const button of buttons) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+      }
+    }
+  };
 
-  document.getElementById("export-markdown-btn")?.addEventListener("click", async () => {
-    await exportPosts("markdown");
-  });
+  csvButton.addEventListener("click", () => void runExport("csv"));
+  markdownButton.addEventListener("click", () => void runExport("markdown"));
 }

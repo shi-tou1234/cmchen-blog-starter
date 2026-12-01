@@ -132,20 +132,31 @@ const gradient = item.color || generateGradient(item.url);
     opacity: 0.7;
   }
 
-  /* 触屏设备没有 hover：保持静止（不触发翻转态） */
-  @media (hover: none) {
-    .nav-card:hover {
+  /* 触屏/窄屏没有可靠的 hover：标题与描述始终可见，不靠翻转才读到信息 */
+  @media (hover: none), (max-width: 640px) {
+    .nav-card {
+      width: 100%;
+      height: auto;
+      min-height: 9rem;
+    }
+    .nav-card:hover,
+    .nav-card:focus-visible {
       transform: none;
       box-shadow: none;
     }
-    .nav-card:hover .nav-card-icon,
-    .nav-card:hover .nav-card-label {
+    .nav-card-icon,
+    .nav-card-label {
+      display: none;
+    }
+    .nav-card__content,
+    .nav-card:hover .nav-card__content,
+    .nav-card:focus-visible .nav-card__content {
+      position: relative;
+      top: auto;
+      left: auto;
       transform: none;
       opacity: 1;
-    }
-    .nav-card:hover .nav-card__content {
-      transform: translate(-50%, -50%) rotate(-45deg);
-      opacity: 0;
+      padding: 1.2rem;
     }
   }
 
@@ -167,9 +178,12 @@ const gradient = item.color || generateGradient(item.url);
       transform: none;
       opacity: 1;
     }
-    .nav-card:hover .nav-card__content,
-    .nav-card:focus-visible .nav-card__content {
-      transform: translate(-50%, -50%);
+    /* 居中位移只适用于桌面绝对定位的内容；窄屏已改成相对定位，再位移会把标题裁掉 */
+    @media (min-width: 641px) and (hover: hover) {
+      .nav-card:hover .nav-card__content,
+      .nav-card:focus-visible .nav-card__content {
+        transform: translate(-50%, -50%);
+      }
     }
   }
 

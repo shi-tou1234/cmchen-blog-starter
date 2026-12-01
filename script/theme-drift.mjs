@@ -13,12 +13,12 @@
 //   node script/theme-drift.mjs --blog=../_other 指定正式博客路径
 
 import { readdirSync, existsSync, readFileSync } from 'node:fs';
-import { join, resolve, extname } from 'node:path';
+import { join, resolve, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const STARTER_ROOT = resolve(HERE, '..');
+const CURRENT_ROOT = resolve(HERE, '..');
 
 const argv = process.argv.slice(2);
 const has = (name) => argv.includes(name);
@@ -27,7 +27,10 @@ const opt = (name, fallback) => {
   return hit ? hit.slice(name.length + 1) : fallback;
 };
 
-const BLOG_ROOT = resolve(STARTER_ROOT, opt('--blog', join('..', '博客站点')));
+const runningInStarter = /(?:^|-)starter$/i.test(basename(CURRENT_ROOT));
+const sibling = (names) => names.find((name) => existsSync(resolve(CURRENT_ROOT, name, 'src'))) ?? names[0];
+const BLOG_ROOT = resolve(CURRENT_ROOT, opt('--blog', runningInStarter ? sibling(['../博客站点', '../cmchen-blog']) : '.'));
+const STARTER_ROOT = resolve(CURRENT_ROOT, opt('--starter', runningInStarter ? '.' : sibling(['../blog-starter', '../cmchen-blog-starter'])));
 
 // 构建产物、依赖与编辑器状态不参与比对
 const SKIP_DIRS = new Set([
@@ -73,6 +76,7 @@ function diffLines(a, b) {
     ['-c', 'core.autocrlf=false', 'diff', '--no-index', '--ignore-cr-at-eol', '--no-color', '-U0', a, b],
     { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
   );
+  if (r.error || (r.status !== 0 && r.status !== 1)) throw new Error(r.stderr || r.error?.message || 'git diff failed');
   const plus = [];
   const minus = [];
   for (const line of (r.stdout || '').split('\n')) {
@@ -90,6 +94,7 @@ function diffStat(a, b) {
     ['-c', 'core.autocrlf=false', 'diff', '--no-index', '--numstat', '--ignore-cr-at-eol', '--no-color', a, b],
     { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
   );
+  if (r.error || (r.status !== 0 && r.status !== 1)) throw new Error(r.stderr || r.error?.message || 'git diff failed');
   const out = (r.stdout || '').trim();
   if (!out) return { added: 0, deleted: 0, binary: false, empty: true };
   const first = out.split('\n')[0].split('\t');
@@ -125,9 +130,9 @@ function readText(file) {
 
 function main() {
   const blogSrc = join(BLOG_ROOT, 'src');
-  if (!existsSync(blogSrc)) {
-    console.error(`找不到正式博客的源码目录：${blogSrc}`);
-    console.error('用 --blog=<路径> 指定，或确认两个仓库放在同一层。');
+  if (!existsSync(blogSrc) || !existsSync(join(STARTER_ROOT, 'src')) || BLOG_ROOT === STARTER_ROOT) {
+    console.error(`需指定两份不同的源码目录：${BLOG_ROOT}；${STARTER_ROOT}`);
+    console.error('用 --blog=<路径> 和 --starter=<路径> 指定两个检出。');
     process.exit(1);
   }
 

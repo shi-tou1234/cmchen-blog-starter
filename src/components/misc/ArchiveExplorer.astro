@@ -228,7 +228,7 @@ const serializedCategoryCounts = JSON.stringify(
       );
     })}
 
-    <div class="archive-explorer__empty hidden rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-color)]/45 px-6 py-10 text-center text-[var(--text-color)]/65" data-archive-empty>
+    <div class="archive-explorer__empty rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--bg-color)]/45 px-6 py-10 text-center text-[var(--text-color)]/65" data-archive-empty hidden>
       {emptyLabel}
     </div>
   </section>
@@ -266,9 +266,16 @@ const serializedCategoryCounts = JSON.stringify(
 </div>
 
 <script>
+  const archiveCleanups = new Map<HTMLElement, () => void>();
+
+  function cleanupArchiveExplorers() {
+    for (const cleanup of archiveCleanups.values()) cleanup();
+    archiveCleanups.clear();
+  }
+
   function initArchiveExplorers() {
-    document.querySelectorAll('.archive-explorer').forEach((root) => {
-      if (!(root instanceof HTMLElement) || root.dataset.bound === 'true') return;
+    document.querySelectorAll<HTMLElement>('.archive-explorer').forEach((root) => {
+      if (root.dataset.bound === 'true') return;
       root.dataset.bound = 'true';
 
       const FLIP_DURATION = 600;
@@ -294,7 +301,7 @@ const serializedCategoryCounts = JSON.stringify(
         .split(',')
         .map((value) => value.trim().toLowerCase())
         .filter(Boolean);
-      const selectedCategories = new Set();
+      const selectedCategories = new Set<string>();
 
       const topLevelCategoriesList: string[] = (() => {
         try { return JSON.parse(root.dataset.topLevelCategories || '[]'); }
@@ -371,9 +378,9 @@ const serializedCategoryCounts = JSON.stringify(
         (layer?.querySelector('.archive-explorer__sub-chips') as HTMLElement | null) ?? null;
 
       const parseUrlCategories = () => {
-        const params = new URLSearchParams(window.location.search);
-        const categoryParam = params.get('category');
-        if (!categoryParam || categoryParam === 'null') return [];
+        const categoryParam = new URLSearchParams(window.location.search).get('category');
+        if (categoryParam === null) return initialCategories;
+        if (categoryParam === 'null') return [];
 
         return categoryParam
           .split(',')
@@ -383,12 +390,14 @@ const serializedCategoryCounts = JSON.stringify(
 
       const syncUrlCategories = () => {
         const url = new URL(window.location.href);
-        if (selectedCategories.size > 0) {
+        if (selectedCategories.size > 0 || initialCategories.length > 0) {
+          // 分类路径本身带有默认筛选；空参数表示用户明确选择了全部。
           url.searchParams.set('category', [...selectedCategories].join(','));
         } else {
           url.searchParams.delete('category');
         }
-        window.history.replaceState({}, '', url);
+        // 保留 ClientRouter 写在该历史项上的 state，避免筛选后退只改地址不换页面
+        window.history.replaceState(window.history.state, '', url);
       };
 
       const removeGhosts = () => {
@@ -445,7 +454,7 @@ const serializedCategoryCounts = JSON.stringify(
               fill: 'both',
             },
           )
-          .finished.finally(() => {
+          .finished.catch(() => {}).finally(() => {
             ghost.remove();
           });
       };
@@ -467,7 +476,7 @@ const serializedCategoryCounts = JSON.stringify(
               fill: 'both',
             },
           )
-          .finished.finally(() => {
+          .finished.catch(() => {}).finally(() => {
             element.style.opacity = '';
             element.style.transform = '';
             element.style.filter = '';
@@ -504,6 +513,15 @@ const serializedCategoryCounts = JSON.stringify(
       const applyFilter = (activeCategories: string[], animate = true) => {
         let visibleCount = 0;
         const activeSet = new Set(activeCategories);
+
+        // 连续点选时先停掉上一次的入场/位移动画并清掉旧快照
+        [...years, ...months, ...posts].forEach((element) => {
+          if (element instanceof HTMLElement) {
+            element.getAnimations().forEach((animation) => animation.cancel());
+            stopAnimations(element);
+          }
+        });
+        removeGhosts();
 
         const firstRects = captureRects([
           ...years.filter((year): year is HTMLElement => year instanceof HTMLElement && !year.hidden),
@@ -652,12 +670,26 @@ const serializedCategoryCounts = JSON.stringify(
 
       const toggleCategory = (category: string) => {
         const normalized = String(category || '').trim().toLowerCase();
+        const subviewRoot = viewState === 'sub' && activePath.length
+          ? activePath[activePath.length - 1].trim().toLowerCase()
+          : '';
 
         if (!normalized) {
           selectedCategories.clear();
+        } else if (subviewRoot && normalized !== subviewRoot) {
+          // 子分类是父分类的下钻，必须替换当前父分类；否则 OR 筛选会把同级文章全带出来
+          const wasSelected = selectedCategories.has(normalized);
+          selectedCategories.clear();
+          selectedCategories.add(wasSelected ? subviewRoot : normalized);
         } else if (selectedCategories.has(normalized)) {
-          selectedCategories.delete(normalized);
+          if (subviewRoot) {
+            selectedCategories.clear();
+            selectedCategories.add(subviewRoot);
+          } else {
+            selectedCategories.delete(normalized);
+          }
         } else {
+          selectedCategories.clear();
           selectedCategories.add(normalized);
         }
 
@@ -876,14 +908,12 @@ const serializedCategoryCounts = JSON.stringify(
         });
       };
 
-      const renderSubView = (layer: HTMLElement | null, path: string[], animatePosts = true) => {
+      const renderSubView = (layer: HTMLElement | null, path: string[]) => {
         const container = getLayerChips(layer);
         if (!container) return;
 
-        selectedCategories.clear();
-        renderSubcategoryButtons(container, path, findChildren(path[path.length - 1]));
-        applyFilter([], animatePosts);
-        syncUrlCategories();
+        const current = path[path.length - 1];
+        renderSubcategoryButtons(container, path, findChildren(current));
 
         if (viewTitle) {
           const displayPath = path.map((category, index) => {
@@ -896,7 +926,7 @@ const serializedCategoryCounts = JSON.stringify(
         }
       };
 
-      const enterSubView = (path: string[], animate = true) => {
+      const enterSubView = (path: string[], animate = true, categories = path.slice(-1), syncUrl = true) => {
         if (!path.length) return;
 
         const wasTop = viewState === 'top';
@@ -920,6 +950,8 @@ const serializedCategoryCounts = JSON.stringify(
           bufferSubLayer = fromLayer;
         }
 
+        setSelectedCategories(categories, animate, syncUrl);
+        updateSubcategoryActiveStates();
         if (animate) {
           animateViewSwitch(fromLayer, toLayer, direction);
         } else {
@@ -929,38 +961,46 @@ const serializedCategoryCounts = JSON.stringify(
         }
       };
 
-      const exitSubView = () => {
-        if (viewState === 'top') return;
-
-        const fromLayer = currentSubLayer;
-        if (!fromLayer) return;
-
-        if (activePath.length > 1) {
-          const parentPath = activePath.slice(0, -1);
-          const toLayer = bufferSubLayer;
-          if (!toLayer) return;
-
-          activePath = parentPath;
-          renderSubView(toLayer, parentPath);
-          currentSubLayer = toLayer;
-          bufferSubLayer = fromLayer;
-          animateViewSwitch(fromLayer, toLayer, 'backward');
-          return;
-        }
-
+      const showTopView = (categories: string[], animate = true, syncUrl = true) => {
+        const fromLayer = viewState === 'sub' ? currentSubLayer : null;
         viewState = 'top';
         activePath = [];
-        selectedCategories.clear();
-        applyFilter([], true);
-        syncUrlCategories();
-
         if (viewTitle) {
           viewTitle.textContent = `# ${pageLang.startsWith('zh') ? '归档' : 'Archives'}`;
         }
-
         currentSubLayer = subView;
         bufferSubLayer = bufferLayer;
-        animateViewSwitch(fromLayer, topView, 'backward');
+        setSelectedCategories(categories, animate, syncUrl);
+        if (animate) {
+          animateViewSwitch(fromLayer, topView, 'backward');
+        } else {
+          cancelViewSwitch();
+          for (const layer of [subView, bufferLayer]) {
+            if (layer) layer.dataset.viewState = 'inactive';
+          }
+          if (topView) topView.dataset.viewState = 'active';
+        }
+      };
+
+      const exitSubView = () => {
+        if (viewState === 'top') return;
+        if (activePath.length > 1) enterSubView(activePath.slice(0, -1));
+        else showTopView([]);
+      };
+
+      const restoreFromUrl = () => {
+        const categories = parseUrlCategories();
+        const targetCategory = categories[categories.length - 1];
+        if (targetCategory) {
+          const targetPath = resolveCategoryPath(targetCategory);
+          if (targetPath.length > 1 || findChildren(targetCategory).length > 0) {
+            // 叶子项对应父层中的筛选按钮，而非没有子项的空白层。
+            const path = findChildren(targetCategory).length > 0 ? targetPath : targetPath.slice(0, -1);
+            enterSubView(path, false, categories, false);
+            return;
+          }
+        }
+        showTopView(categories, false, false);
       };
 
       rootChips.forEach((chip) => {
@@ -1037,6 +1077,13 @@ const serializedCategoryCounts = JSON.stringify(
         }
       };
 
+      const stopFoldAnimation = (content: HTMLElement) => {
+        content.getAnimations().forEach((animation) => animation.cancel());
+        content.style.opacity = '';
+        content.style.maxHeight = '';
+        content.style.transform = '';
+      };
+
       const setYearCollapsed = (year: HTMLElement, collapsed: boolean, animate: boolean) => {
         const toggle = year.querySelector('[data-archive-year-toggle]') as HTMLElement | null;
         const content = year.querySelector('[data-archive-year-content]') as HTMLElement | null;
@@ -1045,6 +1092,7 @@ const serializedCategoryCounts = JSON.stringify(
         const alreadyCollapsed = year.dataset.collapsed === 'true';
         year.dataset.collapsed = collapsed ? 'true' : 'false';
         toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        stopFoldAnimation(content);
 
         if (alreadyCollapsed === collapsed || !animate || prefersReducedMotion) {
           content.classList.toggle('archive-explorer__hidden', collapsed);
@@ -1059,11 +1107,13 @@ const serializedCategoryCounts = JSON.stringify(
             ],
             { duration: 280, easing: 'ease', fill: 'both' }
           );
-          anim.finished.finally(() => {
+          anim.finished.then(() => {
+            // 动画期间又展开时，旧回调不能把内容重新藏起来
+            if (year.dataset.collapsed !== 'true') return;
             content.classList.add('archive-explorer__hidden');
             content.style.opacity = '';
             content.style.maxHeight = '';
-          });
+          }).catch(() => {});
         } else {
           content.classList.remove('archive-explorer__hidden');
           content.animate(
@@ -1072,10 +1122,11 @@ const serializedCategoryCounts = JSON.stringify(
               { opacity: 1, maxHeight: '9999px' },
             ],
             { duration: 280, easing: 'ease', fill: 'both' }
-          ).finished.finally(() => {
+          ).finished.then(() => {
+            if (year.dataset.collapsed === 'true') return;
             content.style.opacity = '';
             content.style.maxHeight = '';
-          });
+          }).catch(() => {});
         }
       };
 
@@ -1087,6 +1138,7 @@ const serializedCategoryCounts = JSON.stringify(
         const alreadyCollapsed = month.dataset.collapsed === 'true';
         month.dataset.collapsed = collapsed ? 'true' : 'false';
         toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        stopFoldAnimation(content);
 
         if (alreadyCollapsed === collapsed || !animate || prefersReducedMotion) {
           content.classList.toggle('archive-explorer__hidden', collapsed);
@@ -1101,11 +1153,12 @@ const serializedCategoryCounts = JSON.stringify(
             ],
             { duration: 200, easing: 'ease', fill: 'both' }
           );
-          anim.finished.finally(() => {
+          anim.finished.then(() => {
+            if (month.dataset.collapsed !== 'true') return;
             content.classList.add('archive-explorer__hidden');
             content.style.opacity = '';
             content.style.transform = '';
-          });
+          }).catch(() => {});
         } else {
           content.classList.remove('archive-explorer__hidden');
           content.animate(
@@ -1114,10 +1167,11 @@ const serializedCategoryCounts = JSON.stringify(
               { opacity: 1, transform: 'translateY(0)' },
             ],
             { duration: 200, easing: 'ease', fill: 'both' }
-          ).finished.finally(() => {
+          ).finished.then(() => {
+            if (month.dataset.collapsed === 'true') return;
             content.style.opacity = '';
             content.style.transform = '';
-          });
+          }).catch(() => {});
         }
       };
 
@@ -1159,21 +1213,7 @@ const serializedCategoryCounts = JSON.stringify(
         });
       });
 
-      const urlCategories = parseUrlCategories();
-      if (urlCategories.length > 0) {
-        setSelectedCategories(urlCategories, false, false);
-      } else if (initialCategories.length > 0) {
-        const firstInitial = initialCategories[0];
-        const hasSubcategories = findChildren(categoryDisplayName(firstInitial)).length > 0;
-        if (hasSubcategories) {
-          enterSubView(resolveCategoryPath(firstInitial), false);
-        } else {
-          setSelectedCategories(initialCategories, false, false);
-          updateRootChipActiveStates();
-        }
-      } else {
-        setSelectedCategories([], false, false);
-      }
+      restoreFromUrl();
 
       // 应用本地保存的折叠状态（无动画；未记录的键沿用服务端默认）
       years.forEach((year) => {
@@ -1233,21 +1273,24 @@ const serializedCategoryCounts = JSON.stringify(
 
       updateToggleAllLabel();
 
+      const expectedPath = window.location.pathname;
       const handlePopState = () => {
-        const urlCats = parseUrlCategories();
-        if (urlCats.length === 0 && viewState === 'sub') {
-          exitSubView();
-        } else {
-          setSelectedCategories(urlCats, false, false);
-        }
+        // 归档实例已被换页移除后，旧监听不能改写新页面的历史项
+        if (!root.isConnected || window.location.pathname !== expectedPath) return;
+        restoreFromUrl();
       };
 
       window.addEventListener('popstate', handlePopState);
+      archiveCleanups.set(root, () => {
+        window.removeEventListener('popstate', handlePopState);
+        delete root.dataset.bound;
+      });
     });
   }
 
   initArchiveExplorers();
   document.addEventListener('astro:page-load', initArchiveExplorers);
+  document.addEventListener('astro:before-swap', cleanupArchiveExplorers);
 </script>
 
 <style is:global>

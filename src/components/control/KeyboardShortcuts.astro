@@ -5,6 +5,7 @@
 <script>
   import { navigate } from 'astro:transitions/client';
   import { baseUrl } from '@utils/url-utils';
+  import { hasOpenModal } from '@utils/modal';
 
   const homeUrl = baseUrl('/');
 
@@ -17,15 +18,7 @@
       return target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
     };
 
-    const isModalOpen = (): boolean => {
-      const searchModal = document.getElementById('search-modal');
-      if (searchModal && !searchModal.classList.contains('opacity-0')) return true;
-      const guideModal = document.getElementById('blog-guide-modal');
-      if (guideModal && guideModal.classList.contains('is-open')) return true;
-      const updateModal = document.getElementById('blog-update-modal');
-      if (updateModal && updateModal.classList.contains('is-open')) return true;
-      return false;
-    };
+    const isModalOpen = (): boolean => hasOpenModal();
 
     // g 前缀键：等待下一个键
     let gPrefixTimer: ReturnType<typeof setTimeout> | null = null;
@@ -45,10 +38,13 @@
     };
 
     const triggerSearch = (): void => {
-      const searchButton = document.getElementById('search-button');
-      if (searchButton instanceof HTMLElement) {
-        searchButton.click();
+      // 把当前焦点作为归还点传入，避免跨页后兜底路径把焦点错误地还给顶栏搜索按钮
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+      if (typeof (window as any).__openSearchModal === 'function') {
+        (window as any).__openSearchModal(active);
+        return;
       }
+      document.getElementById('search-button')?.click();
     };
 
     const handleKeydown = (e: KeyboardEvent): void => {

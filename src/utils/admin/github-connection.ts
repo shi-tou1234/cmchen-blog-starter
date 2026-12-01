@@ -11,7 +11,11 @@ import {
 
 export function initGitHubConnectionHandlers() {
   document.getElementById("gh-token")?.addEventListener("change", saveGitHubDraft);
-  document.getElementById("gh-branch")?.addEventListener("change", saveGitHubDraft);
+  document.getElementById("gh-branch")?.addEventListener("change", () => {
+    saveGitHubDraft();
+    // 分支决定草稿和提交目标，编辑器必须同步切到新分支的恢复点
+    document.dispatchEvent(new CustomEvent("admin:branch-change"));
+  });
   // 切换"记住 Token"时立即迁移存储位置
   document.getElementById("gh-remember-token")?.addEventListener("change", saveGitHubDraft);
 

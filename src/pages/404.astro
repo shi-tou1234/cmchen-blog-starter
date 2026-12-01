@@ -31,7 +31,9 @@ const noRecommendHint = '暂时没有可推荐的文章，去首页逛逛吧～'
         <Cover title="秘密" subTitle="恭喜你发现一片未知的世界，这片世界还处于建设之中，请过段时间再来看看呢！" />
         <ImageModule src={"assets/404.png"} alt="404" class="mx-auto" />
         <br />
-        <div class="text-center">
+        <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button id="not-found-search" type="button" class="rounded-lg border border-[var(--border-color)] px-4 py-2 text-sm font-semibold text-[var(--link-color)] press-feedback hover:bg-[var(--hover-bg-color)]">搜索文章</button>
+            <a href={getRelativeLocaleUrl(currentLang, '/archives/')} class="rounded-lg border border-[var(--border-color)] px-4 py-2 text-sm font-semibold text-[var(--text-color)] press-feedback hover:bg-[var(--hover-bg-color)]">浏览归档</a>
             <a href={baseUrl('/')} class="text-[var(--link-color)] hover:underline">返回首页</a>
         </div>
 
@@ -81,27 +83,34 @@ const noRecommendHint = '暂时没有可推荐的文章，去首页逛逛吧～'
     </div>
 </MainPageLayout>
 
+<script>
+  import { getRelativeLocaleUrl } from '@utils/url-utils';
+
+  function bindNotFoundSearch() {
+    const button = document.getElementById('not-found-search');
+    if (!(button instanceof HTMLButtonElement) || button.dataset.bound === 'true') return;
+    button.dataset.bound = 'true';
+    button.addEventListener('click', () => {
+      const open = (window as any).__openSearchModal;
+      if (typeof open === 'function') open(button);
+      else window.location.href = getRelativeLocaleUrl('zh-cn', '/');
+    });
+  }
+
+  document.addEventListener('astro:page-load', bindNotFoundSearch);
+  document.addEventListener('astro:after-swap', bindNotFoundSearch);
+  if (document.readyState !== 'loading') bindNotFoundSearch();
+  else document.addEventListener('DOMContentLoaded', bindNotFoundSearch);
+</script>
+
 <style is:global>
   .not-found-recommend {
     scroll-margin-top: 6rem;
   }
 
+  /* 首屏卡片直接可读，装饰性逐个入场在这里让位 */
   .recommend-card {
-    opacity: 0;
-    transform: translateY(12px);
-    animation: recommend-fade-in 0.5s ease forwards;
-  }
-
-  .recommend-card:nth-child(1) { animation-delay: 0.05s; }
-  .recommend-card:nth-child(2) { animation-delay: 0.15s; }
-  .recommend-card:nth-child(3) { animation-delay: 0.25s; }
-  .recommend-card:nth-child(4) { animation-delay: 0.35s; }
-
-  @keyframes recommend-fade-in {
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+    opacity: 1;
   }
 
   .recommend-tag {

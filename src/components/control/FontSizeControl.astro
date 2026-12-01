@@ -41,16 +41,16 @@ import { Icon } from "astro-icon/components";
 (function() {
   const FONT_SIZE_KEY = 'blog-font-size';
   const DEFAULT_SIZE = 100;
-  var _fontSizeAbortController = null;
+  let _fontSizeAbortController = null;
 
   function getFontSize() {
-    var saved = null;
+    let saved = null;
     try {
       saved = localStorage.getItem(FONT_SIZE_KEY);
     } catch (_error) {
       saved = null;
     }
-    var value = parseInt(saved, 10);
+    const value = parseInt(saved, 10);
     if (isNaN(value) || value < 80 || value > 150) return DEFAULT_SIZE;
     return value;
   }
@@ -65,25 +65,66 @@ import { Icon } from "astro-icon/components";
       _fontSizeAbortController = null;
     }
 
-    var htmlRoot = document.documentElement;
-    var fontSizeToggle = document.getElementById('fontSizeToggle');
-    var fontSizeMenu = document.getElementById('font-size-menu');
-    var fontSizeSlider = document.getElementById('font-size-slider');
-    var fontSizeValue = document.getElementById('font-size-value');
-    var fontSizeReset = document.getElementById('font-size-reset');
+    const fontSizeToggle = document.getElementById('fontSizeToggle');
+    const fontSizeMenu = document.getElementById('font-size-menu');
+    const fontSizeSlider = document.getElementById('font-size-slider');
+    const fontSizeValue = document.getElementById('font-size-value');
+    const fontSizeReset = document.getElementById('font-size-reset');
 
     if (!fontSizeToggle || !fontSizeMenu || !fontSizeSlider) return;
 
     _fontSizeAbortController = new AbortController();
-    var signal = _fontSizeAbortController.signal;
+    const signal = _fontSizeAbortController.signal;
 
-    var currentSize = getFontSize();
+    const currentSize = getFontSize();
     applyFontSize(currentSize);
     fontSizeSlider.value = String(currentSize);
     if (fontSizeValue) fontSizeValue.textContent = currentSize + '%';
 
+    let pendingSize = currentSize;
+    let sizeFrame = 0;
+
+    function getReadingAnchor() {
+      const header = document.getElementById('main-header');
+      const lineY = (header ? header.getBoundingClientRect().height : 0) + 24;
+      const candidates = document.querySelectorAll('.markdown-content p, .markdown-content h2, .markdown-content h3, .markdown-content li');
+      let best = null;
+      let bestDistance = Infinity;
+      candidates.forEach(function(el) {
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom < lineY) return;
+        const distance = Math.abs(rect.top - lineY);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = el;
+        }
+      });
+      return best;
+    }
+
+    // 拖动时按帧合并版式写入，并用当前阅读锚点抵消字号变化造成的位移
+    function scheduleFontSize(value) {
+      pendingSize = value;
+      if (fontSizeValue) fontSizeValue.textContent = value + '%';
+      if (sizeFrame) return;
+      sizeFrame = requestAnimationFrame(function() {
+        sizeFrame = 0;
+        const anchor = getReadingAnchor();
+        const before = anchor ? anchor.getBoundingClientRect().top : 0;
+        applyFontSize(pendingSize);
+        if (anchor) {
+          const after = anchor.getBoundingClientRect().top;
+          if (Math.abs(after - before) > 0.5) window.scrollBy(0, after - before);
+        }
+      });
+    }
+
     function setFontSize(value) {
-      htmlRoot.style.setProperty('--font-size-scale', (value / 100).toFixed(2));
+      if (sizeFrame) {
+        cancelAnimationFrame(sizeFrame);
+        sizeFrame = 0;
+      }
+      applyFontSize(value);
       try {
         localStorage.setItem(FONT_SIZE_KEY, String(value));
       } catch (_error) {
@@ -99,7 +140,7 @@ import { Icon } from "astro-icon/components";
 
     function openMenu() {
       fontSizeMenu.classList.remove('hidden');
-      var current = getFontSize();
+      const current = getFontSize();
       applyFontSize(current);
       fontSizeSlider.value = String(current);
       if (fontSizeValue) fontSizeValue.textContent = current + '%';
@@ -115,7 +156,7 @@ import { Icon } from "astro-icon/components";
     }, { signal: signal });
 
     fontSizeSlider.addEventListener('input', function() {
-      applyFontSize(parseInt(fontSizeSlider.value, 10));
+      scheduleFontSize(parseInt(fontSizeSlider.value, 10));
     }, { signal: signal });
 
     fontSizeSlider.addEventListener('change', function() {

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -32,6 +32,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -43,7 +45,7 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Resolve version from tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -66,6 +68,8 @@ jobs:
   release:
     name: Publish Release
     needs: build
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:
@@ -80,25 +84,8 @@ jobs:
         with:
           files: dist/*
           body: |
-            ## 本次更新（v1.2）
-
-            本版本同步 2026.11.28 的封面恢复、主题菜单与模板稳定性改动，适合作为新的初始化模板。
-
-            **站点与模板**
-            - 封面文件名改为按文章目录哈希生成，缺失封面自动隐藏；文章列表去掉骨架屏，首屏直出
-            - 主题按钮改为「跟随系统 / 浅色 / 深色」菜单，支持键盘选择、Esc 关闭与焦点归还
-            - 评论改为按 Giscus 配置开关，模板站未配置时默认隐藏，不再误用原仓库讨论区
-            - 后台 TS 配置解析改用 JSON5，兼容注释、单引号和尾逗号；README Token 说明改为使用自己的仓库
-            - 旅行地图按需加载 ECharts 与边界数据，失败可重试且换页时清理旧实例；移动端底栏高亮修复
-
-            **构建与桌面**
-            - 部署工作流抓取完整 Git 历史，关于页热力图可复用快照，减少 GitHub API 依赖
-            - 继续支持 Windows / macOS / Linux 三平台安装包，在线优先、离线快照兜底
-
-            ---
-
             桌面阅读器安装包（Windows / macOS / Linux）。
 
-            - **macOS 包未签名**：首次打开请右键 → 打开，或终端执行 `xattr -cr /Applications/cmchen-blog-desktop.app`
-            - **Linux AppImage**：Ubuntu 24.04+ 需先装 libfuse2（`sudo apt install libfuse2t64`）
-            - **Windows**：未签名，SmartScreen 提示时选「仍要运行」即可
+            - Windows 提供 NSIS 安装版和便携版。
+            - macOS 提供 Intel 与 Apple Silicon 的 DMG。
+            - Linux 提供 AppImage。

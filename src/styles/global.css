@@ -142,7 +142,28 @@ html.theme-anim body {
   }
 }
 
+/* 统一按压反馈：按下 80ms 收缩，释放 120ms 回到当前状态 */
+.press-feedback {
+  transition: transform 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.press-feedback:active {
+  transform: scale(0.98);
+  transition-duration: 80ms;
+}
+
+.press-feedback:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .press-feedback,
+  .press-feedback:active {
+    transition: none;
+    transform: none;
+  }
+
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
