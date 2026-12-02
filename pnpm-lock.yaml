@@ -14,6 +14,21 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.2.8
         version: 5.2.8
+      '@iconify-json/fa6-brands':
+        specifier: ^1.2.6
+        version: 1.2.6
+      '@iconify-json/fa6-solid':
+        specifier: ^1.2.4
+        version: 1.2.4
+      '@iconify-json/material-symbols':
+        specifier: ^1.2.35
+        version: 1.2.35
+      '@iconify-json/simple-icons':
+        specifier: ^1.2.48
+        version: 1.2.48
+      '@iconify-json/vscode-icons':
+        specifier: ^1.2.29
+        version: 1.2.29
       '@myriaddreamin/typst-ts-node-compiler':
         specifier: 0.7.0-rc2
         version: 0.7.0-rc2
@@ -84,21 +99,6 @@ importers:
       '@eslint/js':
         specifier: ^9.18.0
         version: 9.39.5
-      '@iconify-json/fa6-brands':
-        specifier: ^1.2.6
-        version: 1.2.6
-      '@iconify-json/fa6-solid':
-        specifier: ^1.2.4
-        version: 1.2.4
-      '@iconify-json/material-symbols':
-        specifier: ^1.2.35
-        version: 1.2.35
-      '@iconify-json/simple-icons':
-        specifier: ^1.2.48
-        version: 1.2.48
-      '@iconify-json/vscode-icons':
-        specifier: ^1.2.29
-        version: 1.2.29
       electron:
         specifier: ^43.4.1
         version: 43.4.1
