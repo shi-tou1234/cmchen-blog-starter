@@ -99,7 +99,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
                 {categoryLinks.map((link) => (
                     <>
                         <span class="px-2">&gt;</span>
-                        <a href={link.url} class="hover:text-[var(--link-color)]">{link.category}</a>
+                        <a href={link.url} data-pagefind-filter="category" class="hover:text-[var(--link-color)]">{link.category}</a>
                     </>
                 ))}
                 <span class="px-2">&gt;</span>

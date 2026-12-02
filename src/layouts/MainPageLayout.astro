@@ -181,6 +181,7 @@ const navToolsLabel = '工具栏';
 
   function shouldEnableUpdateNotice() {
     if (!updateNotice || !updateNotice.version || !updateNotice.url) return false;
+    if (new URLSearchParams(window.location.search).get('search')?.trim()) return false;
     const path = getNormalizedPathname();
     return path === "/" || path === "/zh-cn";
   }

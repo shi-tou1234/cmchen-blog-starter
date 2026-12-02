@@ -7,8 +7,13 @@ declare global {
   interface Window {
     /** 按需加载 Pagefind（首次打开搜索面板时由入口调用；resolve true = 索引可用，false = 加载失败） */
     __loadPagefindNow?: () => Promise<boolean>;
-    /** 搜索面板的 visualViewport resize/scroll 监听（Search.astro 换页时先解绑旧的） */
-    __searchViewportHandler?: () => void;
+    /** 搜索面板的移动端菜单、键盘快捷键和 404 页面入口 */
+    __openSearchModal?: (_trigger?: HTMLElement) => void;
+    pagefind?: {
+      search: (_query: string, _options?: { filters: Record<string, string> }) => Promise<{
+        results: Array<{ data: () => Promise<{ url: string; meta: { title: string }; excerpt: string }> }>;
+      }>;
+    };
     /** about 页热力图 tooltip 监听器集合（页面切换前清理用） */
     __heatmapTooltipHandlers?: {
       enter?: EventListener;
