@@ -107,7 +107,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
             </nav>
 
             <div class="mb-8 text-center">
-                <h1 class="font-bold text-3xl mb-2 pt-10 text-[var(--text-color)]">{ entry.data.title }</h1>
+                <h1 data-pagefind-body data-pagefind-meta="title" class="font-bold text-3xl mb-2 pt-10 text-[var(--text-color)]">{ entry.data.title }</h1>
                 <div class="pt-2">
                     <ReadingTime minutes={readingMinutes} words={wordCount} language={currentLang} />
                 </div>
