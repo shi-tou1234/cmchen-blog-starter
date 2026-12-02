@@ -38,6 +38,7 @@ test("deduplicates original seed photos and reuses warm cache", async (t) => {
 });
 
 test("an unavailable source causes one probe, retaining all original URLs", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
   const options = await fixture(t);
   const html = Array.from({ length: 105 }, (_, i) => '<img src="' + cover(i) + '">').join("");
   const file = path.join(options.site, "index.html");
@@ -46,10 +47,12 @@ test("an unavailable source causes one probe, retaining all original URLs", asyn
   const result = await cachePicsumCovers({ ...options, fetchImage: async () => { requests++; throw new Error("unreachable"); } });
   assert.equal(requests, 1);
   assert.equal(result.unresolved, 105);
+  assert.equal(warn.mock.callCount(), 1);
   assert.equal(await fs.readFile(file, "utf8"), html);
 });
 
 test("rejects HTML responses and leaves unrelated image sources untouched", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
   const options = await fixture(t);
   const html = '<img src="' + cover("first") + '"><img src="https://example.com/image.jpg">';
   const file = path.join(options.site, "index.html");
@@ -57,6 +60,7 @@ test("rejects HTML responses and leaves unrelated image sources untouched", asyn
   const result = await cachePicsumCovers({ ...options, fetchImage: async () => response(Buffer.from("<html>error</html>")) });
   assert.equal(result.failed, 1);
   assert.equal(result.covers, 1);
+  assert.equal(warn.mock.callCount(), 1);
   assert.equal(await fs.readFile(file, "utf8"), html);
   assert.deepEqual(await fs.readdir(path.join(options.site, "_covers")), []);
 });

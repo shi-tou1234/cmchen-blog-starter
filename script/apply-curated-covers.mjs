@@ -1,13 +1,14 @@
 /**
  * 用「精选照片池」替换掉随机图库里不合格的封面。
  * 免 API Key：图源只有可直接访问的 images.unsplash.com 与 cn.bing.com。
- * 生成物全部固化在 public/covers/，运行时不请求任何外部服务。
+ * 已分配封面写入 public/covers/，剩余精选图保存到构建用预留池。
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 
 const OUT = path.resolve('public/covers');
+const SPARES_DIR = path.resolve('script/cover-spares');
 const MANIFEST = path.join(OUT, 'manifest.json');
 const REJECTS = path.resolve('script/cover-rejects.json');
 const W = 1200;
@@ -102,13 +103,14 @@ for (const hash of badHashes) {
 
 // 剩余精选图作为新文章预留池
 const spares = curated.slice(replaced);
+await fs.mkdir(SPARES_DIR, { recursive: true });
 for (let i = 0; i < spares.length; i += 1) {
-  await fs.writeFile(path.join(OUT, `spare-${String(i + 1).padStart(2, '0')}.webp`), spares[i]);
+  await fs.writeFile(path.join(SPARES_DIR, `spare-${String(i + 1).padStart(2, '0')}.webp`), spares[i]);
 }
-for (const file of await fs.readdir(OUT)) {
+for (const file of await fs.readdir(SPARES_DIR)) {
   if (/^spare-\d+\.webp$/.test(file)) {
     const n = Number(file.match(/spare-(\d+)/)[1]);
-    if (n > spares.length) await fs.rm(path.join(OUT, file));
+    if (n > spares.length) await fs.rm(path.join(SPARES_DIR, file));
   }
 }
 

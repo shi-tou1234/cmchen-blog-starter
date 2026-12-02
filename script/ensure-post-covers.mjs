@@ -21,6 +21,7 @@ import { coverFilename } from '../src/utils/cover-filename.mjs';
 const ROOT = path.resolve('.');
 const POSTS_DIR = path.join(ROOT, 'src/content/blog');
 const OUT_DIR = path.join(ROOT, 'public/covers');
+const SPARES_DIR = path.join(ROOT, 'script/cover-spares');
 const MANIFEST = path.join(OUT_DIR, 'manifest.json');
 const REJECTS = path.join(ROOT, 'script/cover-rejects.json');
 const W = 1200;
@@ -175,14 +176,15 @@ try {
 } catch { /* 黑名单可选 */ }
 
 // 精选预留池：新文章优先从这里取一张，完全不联网
-const spareFiles = FORCE ? [] : (await fs.readdir(OUT_DIR))
+await fs.mkdir(SPARES_DIR, { recursive: true });
+const spareFiles = FORCE ? [] : (await fs.readdir(SPARES_DIR))
   .filter((f) => /^spare-\d+\.webp$/.test(f))
   .sort();
 let spareCursor = 0;
 
 // 清理不再对应任何文章的旧封面（也会清掉上一版的 cover-01.webp 等）
 for (const file of await fs.readdir(OUT_DIR)) {
-  // spare-* 是新文章预留池，不能当孤儿文件清理
+  // 保留旧版工作区可能留在公共目录中的预留图。
   if (file.endsWith('.webp') && !file.startsWith('spare-') && !hashOfPost.has(file)) {
     await fs.rm(path.join(OUT_DIR, file));
   }
@@ -212,8 +214,8 @@ async function worker() {
     // 新文章优先用精选池里的预留图：零网络请求、质量可控
     const spare = spareFiles[spareCursor++];
     if (spare) {
-      await fs.copyFile(path.join(OUT_DIR, spare), path.join(OUT_DIR, item.hash));
-      await fs.rm(path.join(OUT_DIR, spare));
+      await fs.copyFile(path.join(SPARES_DIR, spare), path.join(OUT_DIR, item.hash));
+      await fs.rm(path.join(SPARES_DIR, spare));
       manifest[item.hash] = { post: item.post, source: 'spare', ref: spare };
       created += 1;
       continue;

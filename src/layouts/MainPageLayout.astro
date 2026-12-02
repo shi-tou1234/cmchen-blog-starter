@@ -37,6 +37,7 @@ const navToolsLabel = '工具栏';
 ---
 
 <Layout title={title} lang={lang} description={description} image={image} type={type}>
+  <slot name="head" slot="head" />
   <div class="flex flex-col min-h-screen">
     <div>
       <Header />

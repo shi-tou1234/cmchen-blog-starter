@@ -1,13 +1,25 @@
 ---
 title: "博客功能更新记录"
 pubDate: 2026-08-18
-updatedDate: 2026-11-28
+updatedDate: 2026-12-02
 description: "记录博客从立项至今的所有功能迭代与技术优化，涵盖前台体验、后台管理、安全加固等方面。"
 categories: ["使用指南"]
 slugId: "blog-changelog"
 ---
 
 本文记录博客从 2026 年 2 月创建至今的所有重要功能更新，按时间倒序排列。
+
+## 2026.12.2 — 按需加载落地，构建与部署提速
+
+- 评论加载：Giscus 改为临近视口才注入（提前 800px 观察），从 `#comments` 锚点或带 `?giscus` 进入时立即加载，文章页的评论按钮会主动请求；离开页面时撤销延迟任务，不留悬挂的观察器
+- 音频预载：关于页播放器默认 `preload="none"`，滚动到 600px 以内才切成 `metadata`，页面切换时取消监听
+- 样式按需：引文字体与 KaTeX 样式从全局 CSS 抽出，交给 `ReadingStyles` 组件按渲染结果判断——正文出现 `blockquote` 或 `.quote` 才加载字体，出现 `.katex` 才加载公式样式，普通页面两者都不下载
+- 图片加载：正文首图 `eager` + `sync` 直出，其余图片 `lazy` + `async`；原先脚本把所有图片强制设为 `eager` 的逻辑一并移除。响应式断点方案实测后回退——lightbox 拿不到原图，改回原始分辨率
+- 公式产物：新增 `rehype-katex-paths`，把重复的长条 SVG 路径抽到文档顶部 `<defs>`，原位置替换为 `<use>` 引用；同一符号在多个公式里出现时只保留一份路径数据
+- 构建缓存：生产构建复用同一份 blog 集合快照（模块级 Promise，异常自动失效重取），开发环境仍读实时集合，避免列表页与归档页重复 `getCollection`
+- 封面仓库：精选预留图从 `public/covers/` 移到 `script/cover-spares/`，只有真正分配给文章的封面才进发布产物，其余不再随站点上传
+- 公式警告：`rehype-katex` 的 `strict` 回调放行公式内的中文与全角标点，其余非严格输入仍照常提示，构建日志不再被中文公式刷屏
+- 部署：checkout 加 `filter: blob:none` 保留完整历史但不下文件实体，pnpm store 单独缓存、安装改用 `--prod --ignore-scripts`，Astro 缓存键从 `github.sha` 改为按内容哈希（内容没变就命中），`electron/` 变更不再触发 Pages 构建
 
 ## 2026.11.28 — 封面恢复、主题菜单与模板稳定性
 

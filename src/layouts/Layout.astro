@@ -3,7 +3,6 @@ import { siteConfig } from '@/config';
 import { baseUrl } from '@utils/url-utils';
 import { resolveAssetUrl } from '@utils/asset-url';
 import "@styles/global.css"
-import 'katex/dist/katex.min.css';
 import { ClientRouter } from "astro:transitions";
 
 interface Props {
@@ -65,6 +64,7 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     {description && <meta name="twitter:description" content={description} />}
     <meta name="twitter:image" content={ogImage} />
     <link rel="alternate" type="application/rss+xml" title={`RSS - ${siteConfig.title}`} href={baseUrl('/rss.xml')} />
+    <slot name="head" />
     <ClientRouter />
 </head>
 <body class="min-h-full bg-[var(--bg-color)]">

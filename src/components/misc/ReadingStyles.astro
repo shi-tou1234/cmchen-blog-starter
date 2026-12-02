@@ -1,0 +1,23 @@
+---
+import quoteFont from '@chinese-fonts/lxgwwenkaibright/dist/LXGWBright-Medium/result.css?url';
+import katexCss from 'katex/dist/katex.min.css?url';
+
+interface Props {
+  html?: string;
+}
+
+// Inspect rendered HTML so raw HTML and Markdown extensions receive the same styles.
+const { html } = Astro.props;
+let hasQuotes = html === undefined || /<blockquote[\s>]/i.test(html);
+let hasMath = html === undefined;
+
+for (const [, names] of html?.matchAll(/\sclass="([^"]*)"/g) ?? []) {
+  const classes = names.split(/\s+/);
+  hasQuotes ||= classes.includes('quote');
+  hasMath ||= classes.includes('katex') || classes.includes('katex-error');
+  if (hasQuotes && hasMath) break;
+}
+---
+
+{hasQuotes && <link rel="stylesheet" href={quoteFont} />}
+{hasMath && <link rel="stylesheet" href={katexCss} />}

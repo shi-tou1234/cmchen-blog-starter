@@ -1,6 +1,7 @@
 ---
 import MainPageLayout from '@layouts/MainPageLayout.astro';
 import Markdown from '@components/misc/Markdown.astro';
+import ReadingStyles from '@components/misc/ReadingStyles.astro';
 import Cover from '@components/Cover.astro';
 import TravelMap from '@/components/misc/TravelMap.astro';
 
@@ -173,6 +174,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
 ---
 
 <MainPageLayout title={pageTitle} lang={currentLang}>
+  <ReadingStyles slot="head" html={aboutPost.rendered?.html} />
   <div class="relative z-10 mx-auto w-full max-w-[var(--page-width)]">
     <Cover title={t('cover.title.about')} subTitle={t('cover.subTitle.about')} />
 
@@ -303,7 +305,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
 
       <div class="mt-5 rounded-[var(--radius-card-sm)] border border-[var(--border-color)] bg-[var(--bg-color)]/60 p-4 shadow-sm">
         <h3 class="text-base font-semibold text-[var(--text-color)] mb-3">{labels.musicTitle}</h3>
-        <audio id="about-music-player" controls class="w-full" src={aboutPersonal.musicTracks[0]?.url || ''}></audio>
+        <audio id="about-music-player" controls preload="none" class="w-full" src={aboutPersonal.musicTracks[0]?.url || ''}></audio>
         <p class="mt-2 text-sm text-[var(--text-color)]/70">
           <strong>{labels.currentPlaying}:</strong>
           <span id="about-current-track">{aboutPersonal.musicTracks[0]?.title || labels.noTrack}</span>
@@ -385,6 +387,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
 
 <script>
   import { externalUrlsConfig } from '@/config';
+  import { runWhenNearViewport } from '@utils/viewport';
   function renderHeatmapSubtitle() {
     const subtitleEl = document.getElementById('about-heatmap-subtitle');
     if (!subtitleEl) return;
@@ -583,6 +586,11 @@ function getIntensityLevel(count: number, maxCount: number): number {
     const trackButtons = document.querySelectorAll('.about-track-btn');
 
     if (player instanceof HTMLAudioElement && currentTrack instanceof HTMLElement) {
+      const cancelPreload = runWhenNearViewport(player, () => {
+        player.preload = 'metadata';
+      }, '600px 0px');
+      document.addEventListener('astro:before-swap', cancelPreload, { once: true });
+
       trackButtons.forEach((button) => {
         if (!(button instanceof HTMLButtonElement)) return;
         button.addEventListener('click', () => {

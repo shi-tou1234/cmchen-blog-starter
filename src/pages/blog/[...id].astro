@@ -3,6 +3,7 @@ import '@styles/global.css'
 import { siteConfig, licenseConfig, externalUrlsConfig } from '@/config'
 import MainPageLayout from '@layouts/MainPageLayout.astro'
 import Markdown from '@components/misc/Markdown.astro'
+import ReadingStyles from '@components/misc/ReadingStyles.astro'
 import ImageModule from '@components/misc/ImageModule.astro'
 import BackTop from '@components/control/BackTop.astro'
 import PostToc from '@components/control/PostToc.astro'
@@ -88,6 +89,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
 
 ---
 <MainPageLayout title={pageTitle} lang={currentLang} description={entry.data.description} image={ogImageSrc} type="article">
+    <ReadingStyles slot="head" html={entry.rendered?.html} />
     <div class="post-layout-wrapper">
         <!-- 纯占位留白：与线上一致，给左上角被左移的 logo/slogan 让位，避免正文压上去 -->
         <div class="post-left-spacer" aria-hidden="true"></div>
@@ -275,6 +277,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
         commentButton.addEventListener('click', () => {
             const comments = document.getElementById('comments');
             if (!(comments instanceof HTMLElement)) return;
+            comments.dispatchEvent(new Event('giscus:request'));
             comments.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
     }

@@ -10,6 +10,8 @@ on:
       - 'README.md'
       - 'LICENSE'
       - '.gitignore'
+      - 'electron/**'
+      - '.github/workflows/release-desktop.yml'
   workflow_dispatch:
 
 concurrency:
@@ -30,38 +32,56 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          # The about page uses the full commit history, but needs no historical file bodies.
           fetch-depth: 0
+          filter: blob:none
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
-
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: 'pnpm'
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        env:
+          # The action bundles older Actions Toolkit dependencies.
+          NODE_OPTIONS: --disable-warning=DEP0040 --disable-warning=DEP0169
+
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Pages dependency cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pages-pnpm-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-pages-pnpm-
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        # Pages uses the platform packages from the lockfile without install-time scripts.
+        run: pnpm install --prod --frozen-lockfile --prefer-offline --ignore-scripts
 
       - name: Restore Astro build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             node_modules/.astro
             node_modules/.cache/cover-images.json
             node_modules/.cache/picsum-covers
-          key: ${{ runner.os }}-astro-${{ hashFiles('pnpm-lock.yaml', 'astro.config.mjs', 'src/plugins/**', 'src/data/cover-image-config.ts', 'src/utils/cover-image-api.ts') }}-${{ github.sha }}
+          key: ${{ runner.os }}-pages-astro-${{ hashFiles('pnpm-lock.yaml', 'astro.config.mjs', 'src/content.config.ts', 'src/plugins/**', 'src/data/cover-image-config.ts', 'src/utils/cover-image-api.ts') }}-${{ hashFiles('src/content/**', 'src/assets/**', 'public/covers/**') }}
           restore-keys: |
-            ${{ runner.os }}-astro-${{ hashFiles('pnpm-lock.yaml', 'astro.config.mjs', 'src/plugins/**', 'src/data/cover-image-config.ts', 'src/utils/cover-image-api.ts') }}-
+            ${{ runner.os }}-pages-astro-${{ hashFiles('pnpm-lock.yaml', 'astro.config.mjs', 'src/content.config.ts', 'src/plugins/**', 'src/data/cover-image-config.ts', 'src/utils/cover-image-api.ts') }}-
 
       - name: Test cover cache
         run: pnpm test:covers
 
       - name: Build
+        shell: bash
         env:
           COVER_IMAGE_API_KEY: ${{ secrets.COVER_IMAGE_API_KEY }}
           COVER_IMAGE_PROVIDER: ${{ vars.COVER_IMAGE_PROVIDER }}
@@ -74,7 +94,12 @@ jobs:
           pnpm run cache:covers
           echo "Original Picsum cover cache: $((SECONDS - start))s" >> "$GITHUB_STEP_SUMMARY"
           start=$SECONDS
-          pnpm exec pagefind --site dist
+          # Chinese search works without stemming. Keep diagnostics for other indexing issues.
+          pnpm exec pagefind --site dist 2>&1 | awk '
+            /^Note: Pagefind doesn.t support stemming for the language zh-cn\.[[:space:]]*$/ { zh_note = 1; next }
+            zh_note && /^Search will still work, but will not match across root words\.[[:space:]]*$/ { zh_note = 0; next }
+            { zh_note = 0; print }
+          '
           echo "Pagefind index: $((SECONDS - start))s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload
@@ -94,3 +119,6 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+        env:
+          # deploy-pages v5 still loads punycode through its bundled dependencies.
+          NODE_OPTIONS: --disable-warning=DEP0040

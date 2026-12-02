@@ -652,9 +652,6 @@ const className = Astro.props.class
     const images = document.querySelectorAll('.markdown-content img');
     images.forEach((img) => {
       const imageEl = img as HTMLImageElement;
-      imageEl.setAttribute('loading', 'eager');
-      imageEl.setAttribute('decoding', 'sync');
-      imageEl.setAttribute('fetchpriority', 'high');
       imageEl.style.imageRendering = 'auto';
       bindImageSkeleton(imageEl);
       bindImagePreview(imageEl);

@@ -1,4 +1,5 @@
 import {
+  adminService,
   setMsg,
   getToken,
   syncApiBase,
@@ -45,8 +46,6 @@ export function initGitHubConnectionHandlers() {
     if (customUrl && !candidates.includes(customUrl)) {
       candidates.push(customUrl);
     }
-
-    const { adminService } = await import("./core");
 
     for (const endpoint of candidates) {
       try {
@@ -102,7 +101,6 @@ export function initGitHubConnectionHandlers() {
       return;
     }
     syncApiBase();
-    const { adminService } = await import("./core");
     setMsg(msgEl, `测试连接中...（${adminService.getApiBase()}）`);
     saveGitHubDraft();
     const result = await adminService.testConnection(token);

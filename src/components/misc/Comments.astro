@@ -29,6 +29,8 @@ import { externalUrlsConfig } from "../../config";
 </section>
 
 <script>
+  import { runWhenNearViewport } from '@utils/viewport';
+
   const GISCUS_ORIGIN = 'https://giscus.app';
   const SESSION_KEY = 'giscus-session';
   const GISCUS_TIMEOUT = 15000;
@@ -67,6 +69,8 @@ import { externalUrlsConfig } from "../../config";
     const retry = root?.querySelector<HTMLButtonElement>('[data-giscus-retry]');
     if (!root || !container || !status || !retry) return;
 
+    const requestedOnLoad = window.location.hash === '#comments'
+      || new URLSearchParams(window.location.search).has('giscus');
     const pageUrl = getPageUrl();
     const canonicalUrl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href || pageUrl.toString();
     const description = document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
@@ -74,6 +78,8 @@ import { externalUrlsConfig } from "../../config";
     let iframe: HTMLIFrameElement | undefined;
     let timer: number | undefined;
     let ready = false;
+    let started = false;
+    let cancelDeferredLoad: (() => void) | undefined;
     const sendTheme = () => {
       if (!ready) return;
       iframe?.contentWindow?.postMessage({ giscus: { setConfig: { theme: getTheme() } } }, GISCUS_ORIGIN);
@@ -84,6 +90,7 @@ import { externalUrlsConfig } from "../../config";
       root,
       cleanup() {
         lifetime.abort();
+        cancelDeferredLoad?.();
         themeObserver.disconnect();
         window.clearTimeout(timer);
         iframe?.remove();
@@ -162,7 +169,15 @@ import { externalUrlsConfig } from "../../config";
       }
     }, { signal: lifetime.signal });
     retry.addEventListener('click', loadFrame, { signal: lifetime.signal });
-    loadFrame();
+    const start = () => {
+      if (started) return;
+      started = true;
+      cancelDeferredLoad?.();
+      loadFrame();
+    };
+    root.addEventListener('giscus:request', start, { signal: lifetime.signal });
+    if (requestedOnLoad) start();
+    else cancelDeferredLoad = runWhenNearViewport(root, start, '800px 0px');
   }
 
   function cleanupComments() {

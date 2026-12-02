@@ -2,15 +2,16 @@ import { visit } from 'unist-util-visit';
 
 export function customFigurePlugin() {
   return (tree) => {
+    let firstImage = true;
+
     visit(tree, { type: 'element', tagName: 'img' }, (node, index, parent) => {
-      if (!node.properties) {
-        node.properties = {};
-      }
-      node.properties.loading = 'eager';
-      node.properties.decoding = 'sync';
+      const properties = node.properties ??= {};
+      properties.loading ??= firstImage ? 'eager' : 'lazy';
+      properties.decoding ??= firstImage ? 'sync' : 'async';
+      firstImage = false;
 
       // 检查是否存在 title 属性
-      const title = node.properties?.title;
+      const { title } = properties;
       if (!title) return;
 
       // 创建 figcaption 节点

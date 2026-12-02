@@ -18,6 +18,7 @@ import { remarkCombined } from './src/plugins/remark-combined.mjs';
 import { remarkTypst } from './src/plugins/remark-typst.mjs';
 import { remarkAutoMath } from './src/plugins/remark-auto-math.mjs';
 import { remarkNormalizeLinks } from './src/plugins/remark-normalize-links.mjs';
+import { rehypeKatexPaths } from './src/plugins/rehype-katex-paths.mjs';
 
 
 
@@ -53,7 +54,14 @@ export default defineConfig({
       remarkCombined
     ],
     rehypePlugins: [
-      rehypeKatex,
+      [rehypeKatex, {
+        // Keep rendering Chinese text in formulas as KaTeX text, and warn on other non-strict input.
+        strict: (code, _message, token) =>
+          code === 'unicodeTextInMathMode' && /^[\p{Script=Han}\u3000-\u303f\uff00-\uffef]$/u.test(token?.text ?? '')
+            ? 'ignore'
+            : 'warn',
+      }],
+      rehypeKatexPaths,
       customFigurePlugin,
       [
         rehypeComponents,
