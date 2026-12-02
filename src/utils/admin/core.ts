@@ -311,14 +311,14 @@ function getPreviewScope(scope: string): string {
 }
 
 /** 只允许启动预览的后台标签页为当前文章和分支回填。 */
-export function savePreviewDraft(draftScope: string, branch: string): string {
+export function savePreviewDraft(draftScope: string, branch: string, assetBase: string): string {
   const scope = getPreviewScope(draftScope);
   const content = (document.getElementById("post-content") as HTMLTextAreaElement | null)?.value ?? "";
   const sessionId = typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const draftKey = getPreviewDraftKey(sessionId);
-  localStorage.setItem(draftKey, JSON.stringify({ content, scope, branch, sessionId }));
+  localStorage.setItem(draftKey, JSON.stringify({ content, scope, branch, sessionId, assetBase }));
   try {
     sessionStorage.setItem(getActivePreviewSessionKey(scope, branch), sessionId);
   } catch (error) {

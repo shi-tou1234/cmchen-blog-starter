@@ -383,27 +383,20 @@ function getAdminPageTheme() {
 }
 
 function pushContentToPreview() {
-  const iframe = (document.getElementById("post-preview-iframe") as HTMLIFrameElement | null) as HTMLIFrameElement | null;
-  let content = ((document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null)?.value || "";
-  if (content.includes("./assets/")) {
-    content = rewritePreviewAssetPaths(content);
-  }
-  if (!iframe || !iframe.contentWindow) return;
+  const iframe = document.querySelector<HTMLIFrameElement>("#post-preview-iframe");
+  if (!iframe?.contentWindow) return;
+  const content = document.querySelector<HTMLTextAreaElement>("#post-content")?.value ?? "";
   iframe.contentWindow.postMessage(
-    { type: "admin-preview-update", content, theme: getAdminPageTheme() },
+    { type: "admin-preview-update", content, assetBase: getPreviewAssetBase(), theme: getAdminPageTheme() },
     window.location.origin
   );
 }
 
-// 预览专用：把正文里相对博客的 ./assets/<name> 重写成 jsDelivr CDN URL。
-// raw.githubusercontent 在部分网络（如国内）不可达，改用项目已使用的 jsDelivr CDN 兜底。
-// 仅用于预览推送，不改变保存在文章里的 markdown（发布照常走 ./assets/ 相对路径）。
-function rewritePreviewAssetPaths(content: string): string {
-  const slug = ((document.getElementById("post-slug") as HTMLInputElement | null) as HTMLInputElement | null)?.value.trim() || "";
-  if (!slug) return content;
+function getPreviewAssetBase(): string {
+  const slug = document.querySelector<HTMLInputElement>("#post-slug")?.value.trim();
+  if (!slug) return "";
   const branch = getBranch();
-  const base = `https://cdn.jsdelivr.net/gh/${encodeURIComponent(REPO_OWNER)}/${encodeURIComponent(REPO_NAME)}@${encodeURIComponent(branch)}/src/content/blog/${encodeURIComponent(slug)}/assets/`;
-  return String(content).replace(/\.\/assets\//g, base);
+  return `https://cdn.jsdelivr.net/gh/${encodeURIComponent(REPO_OWNER)}/${encodeURIComponent(REPO_NAME)}@${encodeURIComponent(branch)}/src/content/blog/${encodeURIComponent(slug)}/`;
 }
 
 // debounce 工具：flush 用于切页签、跳出预览、离开页面时立即落盘
@@ -1281,7 +1274,7 @@ export function initPostHandlers() {
   (document.getElementById("open-preview-editor-btn") as HTMLInputElement | null)?.addEventListener("click", () => {
     try {
       savePendingEditorDraft();
-      const previewSessionId = savePreviewDraft(activeDraftScope || getDraftScope(), getBranch());
+      const previewSessionId = savePreviewDraft(activeDraftScope || getDraftScope(), getBranch(), getPreviewAssetBase());
       const previewUrl = getPreviewPageUrl(previewSessionId);
       window.open(previewUrl, "_blank", "noopener,noreferrer");
       setMsg(

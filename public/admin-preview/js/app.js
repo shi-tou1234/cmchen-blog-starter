@@ -9,6 +9,7 @@ var isInitialized = false;
 var currentViewMode = 'preview';
 var adminPreviewSessionId = '';
 var hasPreviewSession = false;
+var previewAssetBase = '';
 
 function previewContentKey() {
     return adminPreviewSessionId ? 'markdown-preview-content:' + adminPreviewSessionId : 'markdown-preview-content';
@@ -80,6 +81,7 @@ function init() {
             if (window.parent === window || ev.source !== window.parent || ev.origin !== window.location.origin) return;
             var data = ev.data;
             if (!data || data.type !== 'admin-preview-update' || typeof data.content !== 'string') return;
+            previewAssetBase = typeof data.assetBase === 'string' ? data.assetBase : '';
             editor.value = data.content;
             updatePreview();
             if (data.theme === 'light' || data.theme === 'dark') {
@@ -132,6 +134,7 @@ function init() {
             if (draft && draft.sessionId === adminPreviewSessionId && typeof draft.content === 'string') {
                 hasPreviewSession = true;
                 savedContent = draft.content;
+                previewAssetBase = typeof draft.assetBase === 'string' ? draft.assetBase : '';
             }
         }
         var storedContent = localStorage.getItem(previewContentKey());
@@ -244,8 +247,10 @@ function updatePreview() {
     }
     
     try {
-        var html = renderMarkdown(editor.value);
-        preview.innerHTML = html;
+        var template = document.createElement('template');
+        template.innerHTML = renderMarkdown(editor.value);
+        resolvePreviewAssets(template.content);
+        preview.replaceChildren(template.content);
         applyFootnotes(preview);
         applyInlineCustomStyles(preview);
         processTipCards();
@@ -255,6 +260,18 @@ function updatePreview() {
     } catch (error) {
         console.error('更新预览失败:', error);
     }
+}
+
+function resolvePreviewAssets(root) {
+    if (!previewAssetBase.startsWith('https://cdn.jsdelivr.net/gh/')) return;
+    var assetDirectory = new URL('assets/', previewAssetBase).href;
+    root.querySelectorAll('a[href], img[src]').forEach(function (element) {
+        var attr = element.tagName === 'A' ? 'href' : 'src';
+        var value = element.getAttribute(attr);
+        if (!value.startsWith('./assets/') && !value.startsWith('assets/')) return;
+        var resolved = new URL(value, previewAssetBase).href;
+        if (resolved.startsWith(assetDirectory)) element.setAttribute(attr, resolved);
+    });
 }
 
 function getEditorSelection() {
