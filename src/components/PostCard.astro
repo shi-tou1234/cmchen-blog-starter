@@ -61,12 +61,13 @@ const cardLabel = `阅读文章：${title}`;
 // 本地封面优先，其次外部封面；两者都没有时只保留纯文字卡片
 const coverSrc = image || externalImage || '';
 const hasImage = Boolean(coverSrc);
-// Stable tones keep the approved canvas without extra image analysis requests.
+// 封面底色跟随全站暖纸主题（与 variables.css 的 --postcard-placeholder-bg 同源），
+// 不再用偏冷的灰绿，避免卡片和页面互相打架。
 const coverTones = [
-  { light: '#edf0df', dark: '#293c31' },
-  { light: '#ece9df', dark: '#353b30' },
-  { light: '#e6eee2', dark: '#263a31' },
-  { light: '#eeeadf', dark: '#39382b' },
+  { light: '#f6f1e7', dark: '#2c2924' },
+  { light: '#f1ebe0', dark: '#322e28' },
+  { light: '#f3eee2', dark: '#2a2621' },
+  { light: '#eee7da', dark: '#302b25' },
 ];
 const coverTone = coverTones[hashString(url) % coverTones.length];
 

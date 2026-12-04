@@ -1,9 +1,11 @@
-/* A · 浅色漫染：封面与文字共享一个连续画面。 */
+/* A · 浅色漫染：封面与文字共享一个连续画面。
+   配色与字体统一到全站主题令牌：暖纸底、棕色强调、标题用中文衬线。
+   布局尺寸（封面 62% / 文字 51% / 最小高度 410px / 各断点间距）保持原样。 */
 .post-card {
   --post-card-fade-angle: 90deg;
   --post-card-tone: var(--post-card-light);
-  --post-card-ink: #2b382c;
-  --post-card-muted: #5d6d5c;
+  --post-card-ink: var(--text-color);
+  --post-card-muted: var(--muted-text-color);
   position: relative;
   isolation: isolate;
   width: min(1080px, 92vw);
@@ -12,7 +14,7 @@
   border: 0;
   border-radius: 20px;
   background: var(--post-card-tone);
-  box-shadow: 0 1px 2px #27382005;
+  box-shadow: 0 1px 2px var(--shadow-color);
   overflow: hidden;
   font-family: var(--font-sans);
   color: var(--post-card-ink);
@@ -25,8 +27,25 @@
 }
 [data-theme='dark'] .post-card {
   --post-card-tone: var(--post-card-dark);
-  --post-card-ink: #f0f1e7;
-  --post-card-muted: #c0cbbb;
+}
+/* 书脊线：贴着文字一侧的细竖线，常驻淡色，悬停时点亮为强调色。
+   偶数张图文交替时镜像到另一侧，始终落在文字侧。 */
+.post-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--link-color);
+  opacity: 0.18;
+  transition: opacity 0.35s ease, width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.post-list-content > .post-card--with-image:nth-of-type(even)::after {
+  left: auto;
+  right: 0;
 }
 .post-card__stretched-link {
   position: absolute;
@@ -137,7 +156,7 @@
 }
 .post-card__title {
   margin: 0 0 12px;
-  font-family: var(--font-sans);
+  font-family: var(--font-serif-cjk);
   font-size: 25px;
   font-weight: 600;
   line-height: 1.55;
@@ -268,6 +287,10 @@
       0 0 0 1px var(--link-color),
       0 0 0 5px color-mix(in srgb, var(--link-color) 14%, transparent),
       0 14px 36px var(--shadow-color);
+  }
+  .post-card:hover::after {
+    opacity: 1;
+    width: 4px;
   }
   .post-card__tags {
     transition: color 0.3s ease;
