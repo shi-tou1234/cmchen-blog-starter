@@ -60,8 +60,6 @@ const { Content } = await render(entry); // 获取渲染后的正文内容
 const pageTitle = entry.data.title + ' - ' + siteConfig.title;
 const currentCategories = getPostCategories(entry, currentLang);
 const resolvedCover = await resolveCoverImage(entry, currentCategories);
-const image = resolvedCover.source === 'user' ? resolvedCover.imageUrl : '';
-const externalImage = resolvedCover.source !== 'user' ? resolvedCover.imageUrl : '';
 const readingMinutes = estimateReadingMinutes(entry.body || '');
 const wordCount = estimateWordCount(entry.body || '');
 const backButtonText = '返回上一页';
@@ -131,15 +129,10 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
                 )}
                 {!showUpdatedDate && <div class="pb-10"></div>}
             </div>
-            {image && (
-                <div data-post-cover class="cover h-[55vh] min-h-[260px] max-h-[620px] overflow-hidden rounded-xl ring-1 ring-inset ring-[var(--border-color)]">
-                    <ImageModule src={image} alt={`${entry.data.title} 封面图`} class="w-full h-full object-cover object-center"/>
-                </div>
-            )}
-            {!image && externalImage && (
+            {resolvedCover.imageUrl && (
                 <div data-post-cover class="cover h-[55vh] min-h-[260px] max-h-[620px] overflow-hidden rounded-xl ring-1 ring-inset ring-[var(--border-color)] relative">
-                    <ImageModule src={externalImage} alt={`${entry.data.title} 封面图`} class="w-full h-full object-cover object-center"/>
-                    {resolvedCover.photographer && (
+                    <ImageModule src={resolvedCover.imageUrl} priority alt={`${entry.data.title} 封面图`} class="w-full h-full object-cover object-center"/>
+                    {resolvedCover.source !== 'user' && resolvedCover.photographer && (
                         <span class="absolute bottom-3 right-3 z-10 text-xs px-2.5 py-1 rounded-full bg-black/50 text-white/80 backdrop-blur">
                             {resolvedCover.photographerUrl ? (
                                 <a href={resolvedCover.photographerUrl} target="_blank" rel="noopener noreferrer" class="hover:underline">Photo by {resolvedCover.photographer}</a>

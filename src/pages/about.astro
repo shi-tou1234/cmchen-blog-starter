@@ -489,81 +489,25 @@ function getIntensityLevel(count: number, maxCount: number): number {
     const wrap = document.getElementById('about-heatmap-wrap');
     if (!tooltip || !wrap) return;
 
-    const oldCells = wrap.querySelectorAll('[data-commit-cell]');
-    const oldHandler = window.__heatmapTooltipHandler;
-    if (oldHandler && oldCells.length > 0) {
-      oldCells.forEach((cell) => cell.removeEventListener('mouseenter', oldHandler));
-    }
-
-    let hideTimeout: any = null;
-
-    const showTooltip = (cell: HTMLElement, event: MouseEvent) => {
-      if (hideTimeout) {
-        clearTimeout(hideTimeout);
-        hideTimeout = null;
-      }
-      const text = cell.getAttribute('title') || '';
-      tooltip.textContent = text;
-      let left = event.clientX + 12;
-      let top = event.clientY - 10;
-      if (left + 160 > window.innerWidth) {
-        left = event.clientX - 160;
-      }
-      if (top - 10 < 0) {
-        top = event.clientY + 20;
-      }
-      tooltip.style.left = `${left}px`;
-      tooltip.style.top = `${top}px`;
+    let hideTimer: number | undefined;
+    const show = (event: MouseEvent) => {
+      const cell = event.target;
+      if (!(cell instanceof HTMLElement) || !cell.matches('[data-commit-cell]')) return;
+      clearTimeout(hideTimer);
+      if (tooltip.textContent !== cell.title) tooltip.textContent = cell.title;
+      const { clientX: x, clientY: y } = event;
+      tooltip.style.left = (x + 172 > window.innerWidth ? x - 160 : x + 12) + 'px';
+      tooltip.style.top = (y < 20 ? y + 20 : y - 10) + 'px';
       tooltip.classList.add('is-visible');
     };
 
-    const hideTooltip = () => {
-      hideTimeout = setTimeout(() => {
-        tooltip.classList.remove('is-visible');
-      }, 80);
-    };
-
-    const boundHandler = (event: MouseEvent) => {
-      const cell = event.currentTarget;
-      if (!(cell instanceof HTMLElement)) return;
-      showTooltip(cell, event);
-    };
-
-    const mousemoveHandler = (event: MouseEvent) => {
-      let left = event.clientX + 12;
-      if (left + 160 > window.innerWidth) {
-        left = event.clientX - 160;
-      }
-      tooltip.style.left = `${left}px`;
-      tooltip.style.top = `${event.clientY - 10}px`;
-    };
-
-    const mouseleaveHandler = hideTooltip;
-
-    const cells = wrap.querySelectorAll('[data-commit-cell]');
-
-    // 重新初始化前，移除旧页面上绑定的三个监听器，避免累积
-    const oldHandlers = window.__heatmapTooltipHandlers;
-    if (oldHandlers) {
-      const oldCells = wrap.querySelectorAll('[data-commit-cell]');
-      oldCells.forEach((cell) => {
-        if (oldHandlers.enter) cell.removeEventListener('mouseenter', oldHandlers.enter);
-        if (oldHandlers.move) cell.removeEventListener('mousemove', oldHandlers.move);
-        if (oldHandlers.leave) cell.removeEventListener('mouseleave', oldHandlers.leave);
-      });
-    }
-
-    cells.forEach((cell) => {
-      cell.addEventListener('mouseenter', boundHandler as EventListener);
-      cell.addEventListener('mousemove', mousemoveHandler as EventListener);
-      cell.addEventListener('mouseleave', mouseleaveHandler as EventListener);
+    wrap.addEventListener('mouseover', show);
+    wrap.addEventListener('mousemove', show);
+    wrap.addEventListener('mouseout', event => {
+      if (!(event.target instanceof Element) || !event.target.matches('[data-commit-cell]')) return;
+      clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => tooltip.classList.remove('is-visible'), 80);
     });
-
-    window.__heatmapTooltipHandlers = {
-      enter: boundHandler as EventListener,
-      move: mousemoveHandler as EventListener,
-      leave: mouseleaveHandler as EventListener,
-    };
   }
 
   function initAboutPage() {

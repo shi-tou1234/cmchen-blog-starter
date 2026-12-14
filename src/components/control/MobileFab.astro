@@ -67,7 +67,9 @@ import headerContact from "@/data/header-contact";
 </div>
 
 <script>
-import { getTocHeadings, scrollToTocHeading, getTocScrollOffset } from "../../utils/post-toc";
+import { getTocHeadings, scrollToTocHeading, activeTocId } from "../../utils/post-toc";
+
+import { onPageLifecycle, pageSignal } from '../../utils/page-lifecycle';
 
 function initMobileFab() {
   const fab = document.getElementById('mobile-fab');
@@ -77,6 +79,7 @@ function initMobileFab() {
   // 同一页面重复初始化时跳过，避免 fab click 监听器累积导致目录点击后被立即反向关闭
   if (fab.dataset.mobileFabBound === 'true') return;
   fab.dataset.mobileFabBound = 'true';
+  const signal = pageSignal();
 
   // 博文页才有的条目：按页面内实际元素决定是否显示
   const setVisible = (action: string, visible: boolean) => {
@@ -190,28 +193,23 @@ function initMobileFab() {
   });
 
   // 点击外部关闭（避免 Astro 路由切换后监听叠加）
-  const oldDocClick = (window as any).__mobileFabDocClickHandler;
-  if (oldDocClick) document.removeEventListener('click', oldDocClick);
   const handleDocClick = (event: Event) => {
     if (!fab.contains(event.target as Node)) setOpen(false);
     if (tocPanel instanceof HTMLElement && !tocPanel.contains(event.target as Node)) setTocOpen(false);
   };
-  document.addEventListener('click', handleDocClick);
-  (window as any).__mobileFabDocClickHandler = handleDocClick;
+  document.addEventListener('click', handleDocClick, { signal });
 
-  const oldKeydown = (window as any).__mobileFabKeydownHandler;
-  if (oldKeydown) document.removeEventListener('keydown', oldKeydown);
   const handleKeydown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       setOpen(false);
       setTocOpen(false);
     }
   };
-  document.addEventListener('keydown', handleKeydown);
-  (window as any).__mobileFabKeydownHandler = handleKeydown;
+  document.addEventListener('keydown', handleKeydown, { signal });
 
   // 阅读进度环
   const progress = document.getElementById('mobile-fab-progress');
+  let lastActiveId = '';
   const updateProgress = () => {
     if (!(progress instanceof SVGCircleElement)) return;
     const doc = document.documentElement;
@@ -225,11 +223,9 @@ function initMobileFab() {
 
     // 目录当前章节与桌面侧栏共用标题数据
     if (tocList instanceof HTMLElement && tocHeadings.length > 0) {
-      let activeId = tocHeadings[0].id;
-      const line = window.scrollY + getTocScrollOffset() + 24;
-      tocHeadings.forEach((heading) => {
-        if (heading.element.getBoundingClientRect().top + window.scrollY <= line) activeId = heading.id;
-      });
+      const activeId = activeTocId(tocHeadings, 24);
+      if (activeId === lastActiveId) return;
+      lastActiveId = activeId;
       (tocList.querySelectorAll('[data-toc-target]') as NodeListOf<HTMLElement>).forEach((btn) => {
         const isActive = btn.dataset.tocTarget === activeId;
         btn.classList.toggle('is-active', isActive);
@@ -239,22 +235,13 @@ function initMobileFab() {
     }
   };
 
-  const oldScroll = (window as any).__mobileFabScrollHandler;
-  if (oldScroll) window.removeEventListener('scroll', oldScroll);
-  window.addEventListener('scroll', updateProgress, { passive: true });
-  (window as any).__mobileFabScrollHandler = updateProgress;
+  window.addEventListener('scroll', updateProgress, { passive: true, signal });
   updateProgress();
 
   setOpen(false);
 }
 
-document.addEventListener('astro:page-load', initMobileFab);
-document.addEventListener('astro:after-swap', initMobileFab);
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initMobileFab);
-} else {
-  initMobileFab();
-}
+onPageLifecycle(initMobileFab);
 </script>
 
 <style>

@@ -14,20 +14,10 @@ declare global {
         results: Array<{ data: () => Promise<{ url: string; meta: { title: string }; excerpt: string }> }>;
       }>;
     };
-    /** about 页热力图 tooltip 监听器集合（页面切换前清理用） */
-    __heatmapTooltipHandlers?: {
-      enter?: EventListener;
-      move?: EventListener;
-      leave?: EventListener;
-    };
-    /** about 页热力图 mouseenter 单监听清理引用（历史遗留接口） */
-    __heatmapTooltipHandler?: EventListener;
     /** 卡片入场动画的 IntersectionObserver（utils/reveal.ts 持有，换页时先断开旧的） */
     __postCardRevealObserver?: IntersectionObserver;
     /** 全局键盘快捷键只绑定一次（KeyboardShortcuts.astro） */
     __keyboardShortcutsBound?: boolean;
-    /** MainPageLayout 弹层焦点圈住函数（历史遗留接口） */
-    __blogTrapFocus?: (el: Element) => void;
   }
 
   interface Element {

@@ -59,14 +59,31 @@ export function getTocScrollOffset(): number {
   return (header?.getBoundingClientRect().height || 0) + 8;
 }
 
+/** 正文标题按文档顺序排列，取参考线以上最近的一项。 */
+export function activeTocId(headings: TocHeading[], extra = 0): string {
+  const line = getTocScrollOffset() + extra + 1;
+  let low = 0;
+  let high = headings.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (headings[mid].element.getBoundingClientRect().top <= line) low = mid + 1;
+    else high = mid;
+  }
+  return headings[Math.max(0, low - 1)]?.id ?? '';
+}
+
 /** 统一跳转：普通模式平滑滚动，减弱动效直接到达，并写入可分享的锚点 */
 export function scrollToTocHeading(id: string): void {
   const target = document.getElementById(id);
   if (!(target instanceof HTMLElement)) return;
 
-  const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - getTocScrollOffset());
+  // 标题未入场时带有 translate 和 scale，按布局位置计算最终落点。
+  let top = target.offsetTop - getTocScrollOffset();
+  for (let parent = target.offsetParent; parent instanceof HTMLElement; parent = parent.offsetParent) {
+    top += parent.offsetTop + parent.clientTop;
+  }
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  window.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
+  window.scrollTo({ top, behavior: reduce ? 'instant' : 'smooth' });
 
   if (window.location.hash !== `#${id}`) {
     // 保留 Astro ClientRouter 写在该历史项上的 state，否则浏览器后退会只改地址、不换正文

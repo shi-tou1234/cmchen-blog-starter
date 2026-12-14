@@ -18,21 +18,9 @@ const currentLang = 'zh-cn';
 const t = i18nit(currentLang);
 const coverSignatures = homeCoverSignatures;
 
-export const getStaticPaths = (async ({ paginate }) => {
-
-  const blogEntries = await getBlogEntrySort();
-  const sortedBlogEntries = [...blogEntries].sort((a, b) => {
-    const aPinned = a.data.pinned ? 1 : 0;
-    const bPinned = b.data.pinned ? 1 : 0;
-    if (aPinned !== bPinned) return bPinned - aPinned;
-    return b.data.pubDate.valueOf() - a.data.pubDate.valueOf();
-  });
-  const paginatedPaths = paginate(sortedBlogEntries, {
-    pageSize: siteConfig.pageSize
-  });
-  
-  return paginatedPaths;
-}) satisfies GetStaticPaths
+export const getStaticPaths = (async ({ paginate }) =>
+  paginate(await getBlogEntrySort(), { pageSize: siteConfig.pageSize })
+) satisfies GetStaticPaths;
 
 
 

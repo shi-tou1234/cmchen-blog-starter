@@ -11,13 +11,21 @@
   width: min(1080px, 92vw);
   max-width: 100%;
   margin: 28px auto;
-  border: 0;
   border-radius: 20px;
-  background: var(--post-card-tone);
-  box-shadow: 0 1px 2px var(--shadow-color);
-  overflow: hidden;
   font-family: var(--font-sans);
   color: var(--post-card-ink);
+}
+.post-card__surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--post-card-tone);
+  box-shadow: 0 1px 2px var(--shadow-color);
+}
+/* 入场结束后移除滤镜，避免悬停时整张卡片继续经过滤镜合成。 */
+.post-card[data-card-reveal].post-card-reveal.is-visible {
+  filter: none;
 }
 /* 桌面端恢复旧版「header 容器比卡片宽」的比例，给顶栏左右元素留出避让空间 */
 @media (min-width: 768px) {
@@ -30,22 +38,24 @@
 }
 /* 书脊线：贴着文字一侧的细竖线，常驻淡色，悬停时点亮为强调色。
    偶数张图文交替时镜像到另一侧，始终落在文字侧。 */
-.post-card::after {
+.post-card__surface::after {
   content: '';
   position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
-  width: 3px;
+  width: 4px;
   z-index: 1;
   pointer-events: none;
   background: var(--link-color);
   opacity: 0.18;
-  transition: opacity 0.35s ease, width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: scaleX(0.75);
+  transform-origin: left;
 }
-.post-list-content > .post-card--with-image:nth-of-type(even)::after {
+.post-list-content > .post-card--with-image:nth-of-type(even) .post-card__surface::after {
   left: auto;
   right: 0;
+  transform-origin: right;
 }
 .post-card__stretched-link {
   position: absolute;
@@ -68,8 +78,10 @@
   width: 62%;
   z-index: -2;
   overflow: hidden;
+  /* 封面被裁在自己的盒子里，卡片其余部分重绘时不必连带重算这张大图。 */
+  contain: paint;
 }
-.post-card::before {
+.post-card__surface::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -277,26 +289,52 @@
   font-size: 10px;
 }
 @media (hover: hover) and (pointer: fine) {
-  /* 方案 B · 统一节奏：所有动作共用同一缓动与时长，去掉箭头缩放和图标二次位移，
-     只留上浮 + 一圈细描边 + 阴影，以及书脊线和箭头填色，避免多个动效叠加发「跳」。 */
+  /* 卡片链接固定在原位，只有表面和阴影上浮，避免边缘反复触发 hover。 */
   .post-card {
-    transition: transform 0.32s cubic-bezier(0.22, 0.61, 0.36, 1), box-shadow 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+    --post-card-hover-motion: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .post-card:hover {
-    transform: translateY(-3px);
+  .post-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
     box-shadow:
       0 0 0 1px var(--link-color),
       0 12px 30px var(--shadow-color);
+    opacity: 0;
+    transition: opacity var(--post-card-hover-motion), transform var(--post-card-hover-motion);
   }
   .post-card:hover::after {
     opacity: 1;
-    width: 4px;
+  }
+  .post-card__surface,
+  .post-card__photo-credit {
+    transition: transform var(--post-card-hover-motion);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .post-card:hover .post-card__stretched-link {
+      top: -3px;
+    }
+    .post-card:hover::after,
+    .post-card:hover .post-card__surface,
+    .post-card:hover .post-card__photo-credit {
+      transform: translateY(-3px);
+    }
+  }
+  .post-card__surface::after {
+    transition: opacity var(--post-card-hover-motion), transform var(--post-card-hover-motion);
+  }
+  .post-card:hover .post-card__surface::after {
+    opacity: 1;
+    transform: none;
   }
   .post-card__direction {
     transition:
-      background 0.32s cubic-bezier(0.22, 0.61, 0.36, 1),
-      color 0.32s cubic-bezier(0.22, 0.61, 0.36, 1),
-      border-color 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+      background-color var(--post-card-hover-motion),
+      color var(--post-card-hover-motion),
+      border-color var(--post-card-hover-motion);
   }
   .post-card:hover .post-card__direction {
     background: var(--link-color);
@@ -430,7 +468,7 @@
     width: 28px;
     height: 28px;
   }
-  .post-card::before {
+  .post-card__surface::before {
     background: none;
   }
   .post-card__image {

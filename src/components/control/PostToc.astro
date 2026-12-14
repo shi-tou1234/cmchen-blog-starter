@@ -29,9 +29,9 @@ const { title } = Astro.props;
 </div>
 
 <script>
-  import { onPageLifecycle } from "../../utils/page-lifecycle";
+  import { onPageLifecycle, pageSignal } from "../../utils/page-lifecycle";
   import { getScrollProgressPercent } from "../../utils/scroll";
-  import { getTocHeadings, scrollToTocHeading } from "../../utils/post-toc";
+  import { activeTocId, getTocHeadings, scrollToTocHeading } from "../../utils/post-toc";
 
 function initPostToc() {
   const root = document.getElementById('post-toc-root');
@@ -54,7 +54,7 @@ function initPostToc() {
   }
 
   // 标题数据、稳定 id 与移动端目录共用同一份
-  const headings = getTocHeadings().map((item) => item.element);
+  const headings = getTocHeadings();
 
   if (!headings.length) {
     root.classList.add('post-toc-root--hidden');
@@ -63,22 +63,24 @@ function initPostToc() {
 
   root.classList.remove('post-toc-root--hidden');
 
-  list.innerHTML = headings
-    .map((heading) => {
-      const depth = heading.tagName === 'H3' ? 'sub' : 'main';
-      const text = heading.textContent?.trim() || '';
-      return `<li class="post-toc-item post-toc-item--${depth}"><a href="#${heading.id}" data-toc-target="${heading.id}">${text}</a></li>`;
-    })
-    .join('');
-
-  const links = Array.from(list.querySelectorAll('a[data-toc-target]'));
+  const links = headings.map(({ id, level, text }) => {
+    const item = document.createElement('li');
+    item.className = 'post-toc-item post-toc-item--' + (level === 3 ? 'sub' : 'main');
+    const link = document.createElement('a');
+    link.href = '#' + id;
+    link.dataset.tocTarget = id;
+    link.textContent = text;
+    item.append(link);
+    list.append(item);
+    return link;
+  });
   let activeId = '';
-  let tickingProgress = false;
-  let navigatingTimeout: any = null;
+  const signal = pageSignal();
+  let frame = 0;
+  let navigatingTimeout: number | undefined;
   let isNavigating = false;
   let suspendAutoKeepVisibleUntil = 0;
 
-  const SCROLL_OFFSET = 24;
 
   const updateProgress = () => {
     const progressBar = document.getElementById('post-toc-progress-bar');
@@ -90,41 +92,13 @@ function initPostToc() {
     progressText.textContent = `${percent}%`;
   };
 
-  const getActiveHeadingId = () => {
-    const header = document.getElementById('main-header');
-    let offset = SCROLL_OFFSET;
-    if (header) {
-      offset = header.getBoundingClientRect().height + 8;
-    }
-    const scrollTop = window.scrollY + offset;
-
-    let activeId = headings[0]?.id;
-    for (let i = 0; i < headings.length; i++) {
-      const heading = headings[i];
-      const headingTop = heading.getBoundingClientRect().top + window.scrollY;
-      if (headingTop <= scrollTop) {
-        activeId = heading.id;
-      }
-    }
-    return activeId;
-  };
-
   const onScrollProgress = () => {
-    if (!tickingProgress) {
-      tickingProgress = true;
-      window.requestAnimationFrame(() => {
-        try {
-          updateProgress();
-          const activeId = getActiveHeadingId();
-          if (activeId) {
-            updateActive(activeId);
-          }
-        } catch (e) {
-          console.warn('TOC scroll update error:', e);
-        }
-        tickingProgress = false;
-      });
-    }
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      updateProgress();
+      if (!isNavigating) updateActive(activeTocId(headings));
+    });
   };
 
   const setPanelOpen = (open: boolean) => {
@@ -152,60 +126,21 @@ function initPostToc() {
     }
   };
 
-  const updateActive = (id: string) => {
-    if (!id || activeId === id) return;
+  const updateActive = (id: string, force = false) => {
+    if (!id || (!force && activeId === id)) return;
     activeId = id;
-    links.forEach((link) => {
-      const isActive = link.getAttribute('data-toc-target') === id;
-      link.classList.toggle('is-active', isActive);
-      if (isActive) {
-        keepActiveLinkVisible(link as HTMLElement, false);
-      }
-    });
+    for (const link of links) {
+      const active = link.dataset.tocTarget === id;
+      link.classList.toggle('is-active', active);
+      if (active) keepActiveLinkVisible(link, force);
+    }
   };
 
-  const forceActive = (id: string) => {
-    if (!id) return;
-    if (navigatingTimeout) {
-      clearTimeout(navigatingTimeout);
-      navigatingTimeout = null;
-    }
-    if ((window as any).__postTocScrollEndHandler) {
-      window.removeEventListener('scrollend', (window as any).__postTocScrollEndHandler);
-    }
-    isNavigating = true;
-    activeId = id;
-    links.forEach((link) => {
-      const isActive = link.getAttribute('data-toc-target') === id;
-      link.classList.toggle('is-active', isActive);
-      if (isActive) {
-        keepActiveLinkVisible(link as HTMLElement, true);
-      }
-    });
-
-    const endNavigation = () => {
-      isNavigating = false;
-      navigatingTimeout = null;
-      if ((window as any).__postTocScrollEndHandler) {
-        window.removeEventListener('scrollend', (window as any).__postTocScrollEndHandler);
-        (window as any).__postTocScrollEndHandler = null;
-      }
-      const currentId = getActiveHeadingId();
-      if (currentId) {
-        updateActive(currentId);
-      }
-    };
-
-    (window as any).__postTocScrollEndHandler = endNavigation;
-    window.addEventListener('scrollend', endNavigation, { once: true });
-
-    navigatingTimeout = setTimeout(() => {
-      endNavigation();
-    }, 1200);
-  };
-
-  const scrollToHeading = (targetId: string) => {
-    scrollToTocHeading(targetId);
+  const endNavigation = () => {
+    clearTimeout(navigatingTimeout);
+    window.removeEventListener('scrollend', endNavigation);
+    isNavigating = false;
+    updateActive(activeTocId(headings));
   };
 
   links.forEach((link) => {
@@ -218,20 +153,19 @@ function initPostToc() {
         setPanelOpen(false);
       }
 
-      forceActive(targetId);
-      scrollToHeading(targetId);
+      isNavigating = true;
+      updateActive(targetId, true);
+      clearTimeout(navigatingTimeout);
+      window.addEventListener('scrollend', endNavigation, { once: true, signal });
+      navigatingTimeout = window.setTimeout(endNavigation, 1200);
+      scrollToTocHeading(targetId);
     });
   });
 
   const observer = new IntersectionObserver(
-    (entries: IntersectionObserverEntry[]) => {
+    () => {
       if (isNavigating) return;
-      const visible = entries
-        .filter((entry) => entry.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-      if (visible.length > 0) {
-        updateActive(visible[0].target.id);
-      }
+      updateActive(activeTocId(headings));
     },
     {
       root: null,
@@ -240,8 +174,13 @@ function initPostToc() {
     },
   );
 
-  headings.forEach((heading) => observer.observe(heading));
-  forceActive(headings[0].id);
+  headings.forEach((heading) => observer.observe(heading.element));
+  signal.addEventListener('abort', () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    clearTimeout(navigatingTimeout);
+  });
+  updateActive(activeTocId(headings));
   updateProgress();
 
   fab.onclick = () => {
@@ -251,10 +190,6 @@ function initPostToc() {
   closeBtn.onclick = () => setPanelOpen(false);
 
   // 点击目录外关闭（换页时先摘掉上一次的，避免累积）
-  const oldClickHandler = (window as any).__postTocClickHandler;
-  if (oldClickHandler) {
-    document.removeEventListener('click', oldClickHandler);
-  }
   const handleDocClick = (event: Event) => {
     if (!panel.classList.contains('is-open')) return;
     const target = event.target;
@@ -262,8 +197,7 @@ function initPostToc() {
       setPanelOpen(false);
     }
   };
-  document.addEventListener('click', handleDocClick);
-  (window as any).__postTocClickHandler = handleDocClick;
+  document.addEventListener('click', handleDocClick, { signal });
 
   let touchStartY = 0;
   let touchCurrentY = 0;
@@ -309,10 +243,6 @@ function initPostToc() {
     panel.style.opacity = '';
   });
 
-  const oldEscHandler = (window as any).__postTocEscHandler;
-  if (oldEscHandler) {
-    document.removeEventListener('keydown', oldEscHandler);
-  }
 
   const escHandler = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && panel.classList.contains('is-open')) {
@@ -320,16 +250,10 @@ function initPostToc() {
     }
   };
 
-  document.addEventListener('keydown', escHandler);
-  (window as any).__postTocEscHandler = escHandler;
+  document.addEventListener('keydown', escHandler, { signal });
 
-  const oldScrollHandler = (window as any).__postTocScrollHandler;
-  if (oldScrollHandler) {
-    document.removeEventListener('scroll', oldScrollHandler, true);
-  }
 
-  document.addEventListener('scroll', onScrollProgress, { passive: true, capture: true });
-  (window as any).__postTocScrollHandler = onScrollProgress;
+  document.addEventListener('scroll', onScrollProgress, { passive: true, capture: true, signal });
 
   if (window.innerWidth >= 1024) {
     setPanelOpen(false);

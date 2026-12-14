@@ -54,6 +54,10 @@ function mountSearch() {
   const { signal } = lifetime;
   const panel = modal.querySelector('.search-modal-content');
   const scroller = modal.querySelector('.search-modal-body');
+  // 只在返回当前历史项时使用，不向分享链接添加分页和滚动参数。
+  const saved: { url: string; count: number; top: number; index: number } | undefined = history.state?.blogSearch;
+  let resume = saved?.url === location.href ? saved : null;
+  if (saved) history.replaceState({ ...history.state, blogSearch: null }, '');
   const viewport = window.visualViewport;
   let requestId = 0;
   let timer: number | undefined;
@@ -118,6 +122,8 @@ function mountSearch() {
 
   const search = async () => {
     cancelSearch();
+    const position = resume;
+    resume = null;
     const currentRequest = requestId;
     const query = input.value.trim();
     const filter = category?.value ?? '';
@@ -147,10 +153,7 @@ function mountSearch() {
 
       const { results: matches } = await window.pagefind.search(query, filter ? { filters: { category: filter } } : undefined);
       if (!isCurrent()) return;
-      const articles = await Promise.all(matches.slice(0, resultLimit).map((match) => match.data()));
-      if (!isCurrent()) return;
-
-      if (!articles.length) {
+      if (!matches.length) {
         const retry = filter ? '<button type="button" class="search-suggestion-chip" data-search-reset-category>搜索全站</button>' : '';
         showStatus(filter ? `「${filter}」中没有找到“${query}”` : `没有找到“${query}”`, `
           <p class="mt-1 text-sm">换个关键词试试，或减少一些字词</p>
@@ -160,17 +163,52 @@ function mountSearch() {
         return;
       }
 
-      results.innerHTML = articles.map((article) => `
-        <div class="border-b border-[var(--border-color)] p-4 hover:bg-[var(--hover-bg-color)]">
-          <a href="${escapeHtml(article.url)}" class="block no-underline">
-            <h3 class="mb-2 text-lg font-semibold text-[var(--text-color)]">${escapeHtml(article.meta.title || article.url)}</h3>
-            <p class="text-sm text-[var(--cover-subtitle-color)]">${article.excerpt}</p>
-          </a>
-        </div>`).join('') + (matches.length > articles.length ? `
-        <p class="p-3 text-center text-xs text-[var(--cover-subtitle-color)]">
-          共 ${matches.length} 条结果，仅显示前 ${articles.length} 条
-        </p>` : '');
-      feedback.textContent = `找到 ${matches.length} 条结果`;
+      let shown = 0;
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'block w-full p-3 text-sm text-[var(--link-color)] hover:bg-[var(--hover-bg-color)]';
+
+      const appendPage = async () => {
+        const end = shown === 0 && position ? position.count : shown + resultLimit;
+        const batch = matches.slice(shown, end);
+        const articles = await Promise.all(batch.map(match => match.data()));
+        if (!isCurrent()) return;
+
+        if (!shown) results.replaceChildren(more);
+        const first = shown;
+        more.insertAdjacentHTML('beforebegin', articles.map((article) => `
+          <div class="border-b border-[var(--border-color)] p-4 hover:bg-[var(--hover-bg-color)]">
+            <a data-search-article href="${escapeHtml(article.url)}" class="block no-underline">
+              <h3 class="mb-2 text-lg font-semibold text-[var(--text-color)]">${escapeHtml(article.meta.title || article.url)}</h3>
+              <p class="text-sm text-[var(--cover-subtitle-color)]">${article.excerpt}</p>
+            </a>
+          </div>`).join(''));
+        shown += articles.length;
+        feedback.textContent = `共 ${matches.length} 条结果，已显示 ${shown} 条`;
+        if (first && document.activeElement === more) {
+          results.children[first]?.querySelector('a')?.focus({ preventScroll: true });
+        }
+        if (shown === matches.length) more.remove();
+        else more.textContent = `加载更多（${shown} / ${matches.length}）`;
+      };
+
+      more.onclick = async () => {
+        if (!isCurrent() || more.getAttribute('aria-disabled') === 'true') return;
+        more.setAttribute('aria-disabled', 'true');
+        more.textContent = '加载中…';
+        try {
+          await appendPage();
+        } catch {
+          more.textContent = '加载失败，点击重试';
+        } finally {
+          more.removeAttribute('aria-disabled');
+        }
+      };
+      await appendPage();
+      if (position && scroller && isCurrent()) {
+        results.children[position.index]?.querySelector('a')?.focus({ preventScroll: true });
+        scroller.scrollTop = position.top;
+      }
     } catch (error) {
       if (!isCurrent()) return;
       console.warn('Search failed:', error);
@@ -181,15 +219,21 @@ function mountSearch() {
   };
 
   const scheduleSearch = () => {
+    if (!input.value.trim()) {
+      void search();
+      return;
+    }
     cancelSearch();
-    timer = window.setTimeout(() => void search(), 300);
+    timer = window.setTimeout(() => void search(), 150);
   };
 
   trigger.addEventListener('click', () => controller.open(trigger), { signal });
   modal.querySelector('#close-search')?.addEventListener('click', () => controller.close(), { signal });
   modal.addEventListener('click', (event) => {
-    if (event.target instanceof Node && !panel?.contains(event.target)) controller.close();
+    if (panel && !event.composedPath().includes(panel)) controller.close();
   }, { signal });
+  // 开始组词时，取消上一次输入留下的定时器和正在等待的结果。
+  input.addEventListener('compositionstart', cancelSearch, { signal });
   input.addEventListener('input', (event) => {
     if (!(event instanceof InputEvent) || !event.isComposing) scheduleSearch();
   }, { signal });
@@ -215,6 +259,13 @@ function mountSearch() {
   }, { signal });
   results.addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) return;
+    const article = event.target.closest('[data-search-article]');
+    if (article && scroller) {
+      const links = [...results.querySelectorAll('[data-search-article]')];
+      const blogSearch = { url: location.href, count: links.length, index: links.indexOf(article), top: scroller.scrollTop };
+      history.replaceState({ ...history.state, blogSearch }, '');
+      return;
+    }
     if (event.target.closest('[data-search-reset-category]') && category) {
       category.value = '';
       input.focus();

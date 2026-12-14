@@ -648,7 +648,6 @@ const className = Astro.props.class
   }
 
   function stabilizeMarkdownImages() {
-    ensureImageLightbox();
     const images = document.querySelectorAll('.markdown-content img');
     images.forEach((img) => {
       const imageEl = img as HTMLImageElement;

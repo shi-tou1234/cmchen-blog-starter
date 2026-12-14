@@ -1,14 +1,12 @@
 import { visit } from 'unist-util-visit';
 
-export function customFigurePlugin() {
+export function customFigurePlugin({ loading = 'lazy', decoding = 'async' } = {}) {
   return (tree) => {
-    let firstImage = true;
-
     visit(tree, { type: 'element', tagName: 'img' }, (node, index, parent) => {
       const properties = node.properties ??= {};
-      properties.loading ??= firstImage ? 'eager' : 'lazy';
-      properties.decoding ??= firstImage ? 'sync' : 'async';
-      firstImage = false;
+      // 文章封面单独优先加载，正文第一张图也可能远在数屏之后。
+      properties.loading ??= loading;
+      properties.decoding ??= decoding;
 
       // 检查是否存在 title 属性
       const { title } = properties;

@@ -266,7 +266,6 @@
   }
 
 /* ===== 分类标签色（--cat-hue 由组件定义在标签元素上，必须元素级解析） ===== */
-.post-card__tag,
 .archive-explorer__post-tag,
 .recommend-tag {
   --cat-tag-color: hsl(var(--cat-hue), 65%, 42%);
@@ -274,7 +273,6 @@
   --cat-tag-border: hsla(var(--cat-hue), 65%, 50%, 0.28);
 }
 
-[data-theme='dark'] .post-card__tag,
 [data-theme='dark'] .archive-explorer__post-tag,
 [data-theme='dark'] .recommend-tag {
   --cat-tag-color: hsl(var(--cat-hue), 65%, 68%);

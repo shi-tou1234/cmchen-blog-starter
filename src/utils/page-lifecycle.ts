@@ -34,3 +34,10 @@ export function onPageScoped(init: (cleanup: (fn: () => void) => void) => void):
   document.addEventListener('astro:page-load', runInit);
   document.addEventListener('astro:after-swap', runInit);
 }
+
+/** 给挂在 document / window 上的页面监听器统一设置卸载时机。 */
+export function pageSignal(): AbortSignal {
+  const controller = new AbortController();
+  document.addEventListener('astro:before-swap', () => controller.abort(), { once: true });
+  return controller.signal;
+}

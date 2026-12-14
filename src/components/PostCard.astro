@@ -1,52 +1,30 @@
 ---
-import '@styles/global.css';
 import '@styles/post-card.css';
+import type { CollectionEntry } from 'astro:content';
+import type { ResolvedCover } from '@utils/cover-image-api';
 import ImageModule from './misc/ImageModule.astro';
 
 import { getRelativeLocaleUrl } from '@utils/url-utils';
 import { formatFullDate } from '@/utils/time';
 import { hashString } from '@utils/hash';
+import { estimateReadingMinutes } from '@utils/reading-time';
+import { buildPostPreview } from '@utils/post-preview';
 
 interface Props {
-  title: string;
-  description: string;
-  image: string;
-  pubDate: Date;
-  updatedDate?: Date;
-  url: string;
-  fallback: boolean;
-  categories?: string[];
-  preview?: string;
-  readingMinutes?: number;
-  revealDelay?: number;
-  externalImage?: string;
-  photographer?: string;
-  photographerUrl?: string;
-  pinned?: boolean;
+  entry: CollectionEntry<'blog'> & { isFallback?: boolean };
+  categories: string[];
+  cover: ResolvedCover;
+  index: number;
 }
 
-const {
-  title,
-  description,
-  image,
-  pubDate,
-  updatedDate,
-  url,
-  fallback,
-  categories = [],
-  preview = description,
-  readingMinutes = 1,
-  revealDelay = 0,
-  externalImage = '',
-  photographer = '',
-  photographerUrl = '',
-  pinned = false,
-} = Astro.props;
-
+const { entry, categories, cover, index } = Astro.props;
+const { title, description, pubDate, updatedDate, pinned } = entry.data;
+const body: string = entry.body || '';
 const currentLang = 'zh-cn';
 
-const readingLabel = `${readingMinutes} 分钟阅读`;
-const previewText = String(preview || description || '').trim();
+const pageUrl = getRelativeLocaleUrl(currentLang, '/blog/' + entry.id);
+const readingLabel = `${estimateReadingMinutes(body)} 分钟阅读`;
+const previewText = String(buildPostPreview(description || '', body, 80) || description || '').trim();
 const primaryCategory = categories[0] || '';
 const topicCategories = categories.slice(1, 3);
 const categoryIcon = /电|硬件|数电|模电/.test(categories.join(' '))
@@ -58,9 +36,16 @@ const categoryIcon = /电|硬件|数电|模电/.test(categories.join(' '))
       : 'M4 4h7c1 0 1 1 1 2v14c0-2-2-3-4-3H4z M20 4h-7c-1 0-1 1-1 2v14c0-2 2-3 4-3h4z';
 const cardLabel = `阅读文章：${title}`;
 
-// 本地封面优先，其次外部封面；两者都没有时只保留纯文字卡片
-const coverSrc = image || externalImage || '';
+// 封面已在 PostPage 统一解析，这里只做「本地 / 外部」分流：
+// 本地封面不显示摄影署名，外部封面才标注来源。
+const coverSrc = cover.imageUrl || '';
 const hasImage = Boolean(coverSrc);
+const isUserCover = cover.source === 'user';
+const image = isUserCover ? coverSrc : '';
+const externalImage = isUserCover ? '' : coverSrc;
+const photographer = isUserCover ? '' : cover.photographer;
+const photographerUrl = isUserCover ? '' : cover.photographerUrl;
+
 // 封面底色跟随全站暖纸主题（与 variables.css 的 --postcard-placeholder-bg 同源），
 // 不再用偏冷的灰绿，避免卡片和页面互相打架。
 const coverTones = [
@@ -69,21 +54,18 @@ const coverTones = [
   { light: '#f3eee2', dark: '#2a2621' },
   { light: '#eee7da', dark: '#302b25' },
 ];
-const coverTone = coverTones[hashString(url) % coverTones.length];
+const coverTone = coverTones[hashString(entry.id) % coverTones.length];
 
-const pageUrl = getRelativeLocaleUrl(currentLang, '/blog/' + url);
+// 首屏两张直接绘制、不进「先模糊后渐显」的滤镜流程，避免拖住 LCP；
+const isEagerCover = index < 2;
 ---
 
 <article
-  data-card-reveal
-  style={`--card-reveal-delay:${revealDelay}ms;--post-card-light:${coverTone.light};--post-card-dark:${coverTone.dark};`}
+  data-card-reveal={!isEagerCover || undefined}
+  style={`--post-card-light:${coverTone.light};--post-card-dark:${coverTone.dark};`}
   class:list={['post-card', hasImage ? 'post-card--with-image' : 'post-card--no-image']}
 >
   <a href={pageUrl} aria-label={cardLabel} class="post-card__stretched-link"></a>
-
-  <div class:list={['post-card__cover', { 'post-card__cover--placeholder': !hasImage }]}>
-    {hasImage && <ImageModule src={coverSrc} alt={title} class="post-card__image" />}
-  </div>
 
   {
     !image &&
@@ -106,51 +88,61 @@ const pageUrl = getRelativeLocaleUrl(currentLang, '/blog/' + url);
       ))
   }
 
-  <div class="post-card__body">
-    {
-      (pinned || categories.length > 0) && (
-        <div class="post-card__tags">
-          {pinned && (
-            <span class="post-card__pinned-badge">
-              <svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-4 2-3 5-5-5 5-3 2-4ZM3 21l7-7" /></svg>
-              置顶
-            </span>
-          )}
-          {primaryCategory && (
-            <span class="post-card__tag">
-              <svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><path d={categoryIcon} /></svg>
-              {primaryCategory}
-            </span>
-          )}
-        </div>
-      )
-    }
-
-    <h2 class="post-card__title">
-      {title}
-      {fallback && <span class="post-card__lang">zh-cn</span>}
-    </h2>
-    <p class="post-card__summary">{previewText}</p>
-    {topicCategories.length > 0 && (
-      <div class="post-card__topics">
-        {topicCategories.map((category) => <span class="post-card__topic">{category}</span>)}
-      </div>
-    )}
-    <div class="post-card__bottom">
-    <div class="post-card__meta">
-      <span><svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v15H5z M8 3v4m8-4v4M5 10h14" /></svg>{formatFullDate(pubDate, currentLang)}</span>
+  <div class="post-card__surface">
+    <div class:list={['post-card__cover', { 'post-card__cover--placeholder': !hasImage }]}>
       {
-        updatedDate && updatedDate.valueOf() > pubDate.valueOf() && (
-          <>
-            <span class="post-card__meta-sep">•</span>
-            <span class="post-card__updated">{`最后更新于 ${formatFullDate(updatedDate, currentLang)}`}</span>
-          </>
+        hasImage && (
+          <ImageModule src={coverSrc} alt={title} class="post-card__image" card priority={isEagerCover} />
         )
       }
-      <span class="post-card__meta-sep">•</span>
-      <span><svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></svg>{readingLabel}</span>
     </div>
-    <span class="post-card__direction" aria-hidden="true"><svg class="post-card__icon" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></span>
+
+    <div class="post-card__body">
+      {
+        (pinned || categories.length > 0) && (
+          <div class="post-card__tags">
+            {pinned && (
+              <span class="post-card__pinned-badge">
+                <svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-4 2-3 5-5-5 5-3 2-4ZM3 21l7-7" /></svg>
+                置顶
+              </span>
+            )}
+            {primaryCategory && (
+              <span class="post-card__tag">
+                <svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><path d={categoryIcon} /></svg>
+                {primaryCategory}
+              </span>
+            )}
+          </div>
+        )
+      }
+
+      <h2 class="post-card__title">
+        {title}
+        {entry.isFallback && <span class="post-card__lang">zh-cn</span>}
+      </h2>
+      <p class="post-card__summary">{previewText}</p>
+      {topicCategories.length > 0 && (
+        <div class="post-card__topics">
+          {topicCategories.map((category) => <span class="post-card__topic">{category}</span>)}
+        </div>
+      )}
+      <div class="post-card__bottom">
+        <div class="post-card__meta">
+          <span><svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v15H5z M8 3v4m8-4v4M5 10h14" /></svg>{formatFullDate(pubDate, currentLang)}</span>
+          {
+            updatedDate && updatedDate.valueOf() > pubDate.valueOf() && (
+              <>
+                <span class="post-card__meta-sep">•</span>
+                <span class="post-card__updated">{`最后更新于 ${formatFullDate(updatedDate, currentLang)}`}</span>
+              </>
+            )
+          }
+          <span class="post-card__meta-sep">•</span>
+          <span><svg class="post-card__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></svg>{readingLabel}</span>
+        </div>
+        <span class="post-card__direction" aria-hidden="true"><svg class="post-card__icon" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></span>
+      </div>
     </div>
   </div>
 </article>
@@ -159,19 +151,19 @@ const pageUrl = getRelativeLocaleUrl(currentLang, '/blog/' + url);
   import { onPageScoped } from '@utils/page-lifecycle';
 
   onPageScoped((cleanup) => {
-    document.querySelectorAll<HTMLImageElement>('.post-card__image').forEach((image) => {
+    // 一个 AbortController 兜住整批监听，页面切换时一次性摘除。
+    const controller = new AbortController();
+    for (const image of document.querySelectorAll<HTMLImageElement>('.post-card__image')) {
       const card = image.closest<HTMLElement>('.post-card');
-      if (!card) return;
+      if (!card) continue;
       const syncImage = () => {
         card.classList.toggle('post-card--image-error', image.complete && image.naturalWidth === 0);
       };
-      image.addEventListener('load', syncImage);
-      image.addEventListener('error', syncImage);
-      cleanup(() => {
-        image.removeEventListener('load', syncImage);
-        image.removeEventListener('error', syncImage);
-      });
+      for (const event of ['load', 'error']) {
+        image.addEventListener(event, syncImage, { signal: controller.signal });
+      }
       syncImage();
-    });
+    }
+    cleanup(() => controller.abort());
   });
 </script>

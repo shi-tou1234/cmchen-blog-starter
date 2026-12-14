@@ -1,39 +1,28 @@
 ---
-// ImageModule - 图片组件
-// 使用 import.meta.glob 解析本地图片路径，直接输出 img 标签避免 sharp 处理耗时
-
-import path from "path"
+import { resolveAssetUrl } from '@utils/asset-url';
 
 interface Props {
-    src: string;
-    alt?: string;
-    id?: string;
-    class?: string;
+  src: string;
+  alt?: string;
+  id?: string;
+  class?: string;
+  card?: boolean;
+  priority?: boolean;
 }
 
-const { src, alt, id } = Astro.props;
-const className = Astro.props.class;
-
-const isLocal = !(
-    src.startsWith("/") ||
-    src.startsWith("http")
-);
-
-const isExternal = src.startsWith("http");
-
-let imageSrc = src;
-if (isLocal) {
-    const images = import.meta.glob<ImageMetadata>(
-        "../../**/*.{png,jpg,jpeg,gif,webp,svg,avif}",
-        { import: "default", eager: true }
-    );
-    let imagePath = path.normalize(path.join("../../", "/", src)).replace(/\\/g, "/");
-    const imageData = images[imagePath];
-    if (!imageData) {
-        console.error(`\n[ERROR] Image file not found: ${imagePath.replace('../../', 'src/')}`);
-    } else {
-        imageSrc = imageData.src;
-    }
-}
+const { src, alt = '', id, class: className, card, priority } = Astro.props;
+const url = resolveAssetUrl(src);
+// 竖排卡片横向铺满，横排卡片按 object-fit: cover 裁切前的宽度选图。
+const pool = import.meta.env.BASE_URL.replace(/\/?$/, '/covers/');
+const photo = card && import.meta.env.PROD && url.startsWith(pool) && /^[a-f0-9]{20}\.webp$/.test(url.slice(pool.length));
+const srcset = photo
+  ? [610, 768, 1200].map(width => {
+      const src = width === 1200 ? url : pool + 'cards/' + width + '-' + url.slice(pool.length);
+      return `${src} ${width}w`;
+    }).join(', ')
+  : undefined;
 ---
-<img src={imageSrc} alt={alt || ""} id={id || ""} class={className || ""} loading="lazy" decoding="async" referrerpolicy={isExternal ? "no-referrer" : undefined}/>
+<img src={url} alt={alt} id={id} class={className}
+  srcset={srcset} sizes={photo ? "(max-width: 767px) calc(92vw - 22px), 610px" : undefined}
+  loading={priority ? 'eager' : 'lazy'} fetchpriority={priority ? 'high' : undefined}
+  decoding="async" referrerpolicy={url.startsWith('http') ? 'no-referrer' : undefined} />

@@ -30,9 +30,15 @@ export function initCardReveal(): void {
 
   const observer = new IntersectionObserver(
     (entries, currentObserver) => {
+      let batchIndex = 0;
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return;
         if (entry.target instanceof HTMLElement) {
+          // 只让同一批进入视口的文章卡片错峰，单张滚入时立即显示。
+          if (entry.target.classList.contains('post-card')) {
+            const delay = Math.min(batchIndex++, 2) * 95;
+            entry.target.style.setProperty('--card-reveal-delay', `${delay}ms`);
+          }
           entry.target.classList.add('is-visible');
         }
         currentObserver.unobserve(entry.target);
