@@ -18,13 +18,11 @@ interface Props {
   updateNotice?: {
     title: string;
     url: string;
-    updatedAt: string;
     version: string;
   } | null;
 }
 const { title, lang, description, image, type, updateNotice = null } = Astro.props;
 const guideText = blogGuideContent['zh-cn'];
-const baseUrl = import.meta.env.BASE_URL || '/';
 
 const navIndex = getRelativeLocaleUrl(lang, '/');
 const navArchives = getRelativeLocaleUrl(lang, '/archives/');
@@ -68,7 +66,7 @@ const navToolsLabel = '工具栏';
     </div>
 
     {updateNotice && (
-      <div id="blog-update-modal" class="hidden fixed inset-0 z-[var(--z-update)]" role="dialog" aria-modal="true" aria-labelledby="blog-update-title">
+      <div id="blog-update-modal" data-version={updateNotice.version} class="hidden fixed inset-0 z-[var(--z-update)]" role="dialog" aria-modal="true" aria-labelledby="blog-update-title">
         <div id="blog-update-mask" class="absolute inset-0 bg-black/35 backdrop-blur-[2px]"></div>
         <div class="relative z-10 flex min-h-full items-center justify-center px-4 py-10">
           <div class="blog-update-panel w-[min(92vw,560px)] rounded-xl border border-[var(--border-color)] bg-[var(--surface-card)] p-6 shadow-[0_12px_30px_var(--shadow-color)] text-[var(--text-color)]">
@@ -139,251 +137,77 @@ const navToolsLabel = '工具栏';
 
 
 <script>
-  // define:vars 内联脚本不能写 import，由这里的模块脚本把统一弹层 API 挂到 window
-  import { createModalController, setBodyScrollLocked, trapFocus } from "../utils/modal";
-  (window as any).__blogModalApi = { createModalController, setBodyScrollLocked, trapFocus };
-  (window as any).__blogTrapFocus = trapFocus;
-</script>
+  import { createModalController } from '@utils/modal';
+  import { onPageLifecycle } from '@utils/page-lifecycle';
+  import { initBackToTop } from '@utils/back-to-top';
 
-<script define:vars={{ updateNotice, baseUrl }}>
-  function getNormalizedPathname() {
-    const rawPath = window.location.pathname.replace(/\/+$/, "") || "/";
-    const base = (baseUrl || "/").replace(/\/+$/, "");
-    if (base && base !== "/" && rawPath.startsWith(base)) {
-      const normalized = rawPath.slice(base.length);
-      return normalized || "/";
+  const seenKey = 'cmchen_blog_update_seen_version_v1';
+  const byId = (id: string) => document.getElementById(id);
+
+  function bindDialog(name: 'guide' | 'update') {
+    const prefix = 'blog-' + name;
+    const modal = byId(prefix + '-modal');
+    if (!modal || modal.dataset.bound) return;
+    const trigger = byId(prefix + '-open-btn');
+    if (name === 'guide' && location.pathname.includes('/admin')) {
+      trigger?.classList.add('hidden');
+      return;
     }
-    return rawPath;
-  }
-
-  const blogUpdateSeenVersionKey = "cmchen_blog_update_seen_version_v1";
-
-  function safeStorageGet(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  }
-
-  function safeStorageSet(key, value) {
-    try {
-      localStorage.setItem(key, value);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function shouldEnableGuide() {
-    return !window.location.pathname.includes("/admin");
-  }
-
-  function shouldEnableUpdateNotice() {
-    if (!updateNotice || !updateNotice.version || !updateNotice.url) return false;
-    if (new URLSearchParams(window.location.search).get('search')?.trim()) return false;
-    const path = getNormalizedPathname();
-    return path === "/" || path === "/zh-cn";
-  }
-
-  function getGuideController(modal) {
-    const api = window.__blogModalApi;
-    if (!api) return null;
-    return api.createModalController(modal, {
-      hiddenClass: "hidden",
-      scrollLockKey: "guide",
-      initialFocus: () => document.getElementById("blog-guide-close-btn"),
+    const version = modal.dataset.version;
+    const markSeen = () => {
+      try {
+        if (version) localStorage.setItem(seenKey, version);
+      } catch { /* 读者禁用了本地存储 */ }
+    };
+    const controller = createModalController(modal, {
+      hiddenClass: 'hidden',
+      scrollLockKey: name,
+      initialFocus: () => byId(prefix + '-close-btn'),
+      exitDelay: name === 'update' ? 260 : 160,
+      onClose: markSeen,
     });
-  }
-
-  function initBlogGuide() {
-    const modal = document.getElementById("blog-guide-modal");
-    const openBtn = document.getElementById("blog-guide-open-btn");
-    const closeBtn = document.getElementById("blog-guide-close-btn");
-    const mask = document.getElementById("blog-guide-mask");
-    if (!(modal instanceof HTMLElement) || !(openBtn instanceof HTMLElement) || !(closeBtn instanceof HTMLElement) || !mask) return;
-
-    if (!shouldEnableGuide()) {
-      modal.classList.add("hidden");
-      openBtn.classList.add("hidden");
-      window.__blogModalApi?.setBodyScrollLocked("guide", false);
+    modal.dataset.bound = '1';
+    for (const suffix of ['-close-btn', '-mask', '-ignore-btn']) {
+      byId(prefix + suffix)?.addEventListener('click', () => controller.close());
+    }
+    if (name === 'guide') {
+      trigger?.setAttribute('aria-haspopup', 'dialog');
+      trigger?.addEventListener('click', () => controller.open(trigger));
+      modal.addEventListener('blog-guide:open', event => controller.open((event as CustomEvent).detail));
       return;
     }
-
-    openBtn.classList.add("inline-flex");
-    openBtn.classList.remove("hidden");
-    openBtn.setAttribute("aria-haspopup", "dialog");
-
-    const controller = getGuideController(modal);
-    if (!controller) return;
-
-    if (!openBtn.dataset.bound) {
-      openBtn.addEventListener("click", () => controller.open(openBtn));
-      openBtn.dataset.bound = "1";
-    }
-    if (!modal.dataset.openBound) {
-      modal.addEventListener("blog-guide:open", (event) => controller.open(event.detail));
-      modal.dataset.openBound = "1";
-    }
-    if (!closeBtn.dataset.bound) {
-      closeBtn.addEventListener("click", () => controller.close());
-      closeBtn.dataset.bound = "1";
-    }
-    if (!mask.dataset.bound) {
-      mask.addEventListener("click", () => controller.close());
-      mask.dataset.bound = "1";
-    }
-    // 指南只由读者触发，不再首次访问自动弹出；关闭后焦点由 controller 归还入口
-  }
-
-  function getUpdateController(modal) {
-    const api = window.__blogModalApi;
-    if (!api) return null;
-    return api.createModalController(modal, {
-      hiddenClass: "hidden",
-      scrollLockKey: "update",
-      exitDelay: 260,
-      initialFocus: () => document.getElementById("blog-update-close-btn"),
-      onClose: () => safeStorageSet(blogUpdateSeenVersionKey, updateNotice.version),
-    });
-  }
-
-  function initBlogUpdateNotice() {
-    const modal = document.getElementById("blog-update-modal");
-    const closeBtn = document.getElementById("blog-update-close-btn");
-    const ignoreBtn = document.getElementById("blog-update-ignore-btn");
-    const jumpBtn = document.getElementById("blog-update-jump-btn");
-    const mask = document.getElementById("blog-update-mask");
-    if (!(modal instanceof HTMLElement) || !updateNotice) return;
-
-    const controller = getUpdateController(modal);
-    if (!controller) return;
-
-    if (!shouldEnableUpdateNotice()) {
-      controller.close();
-      return;
-    }
-
-    const seenVersion = safeStorageGet(blogUpdateSeenVersionKey) || "";
-    if (seenVersion === updateNotice.version) {
-      controller.close();
-      return;
-    }
-
-    const markSeen = () => safeStorageSet(blogUpdateSeenVersionKey, updateNotice.version);
-    const closeNotice = () => controller.close();
-
-    if (closeBtn instanceof HTMLElement && !closeBtn.dataset.bound) {
-      closeBtn.addEventListener("click", closeNotice);
-      closeBtn.dataset.bound = "1";
-    }
-    if (ignoreBtn instanceof HTMLElement && !ignoreBtn.dataset.bound) {
-      ignoreBtn.addEventListener("click", closeNotice);
-      ignoreBtn.dataset.bound = "1";
-    }
-    if (mask instanceof HTMLElement && !mask.dataset.bound) {
-      mask.addEventListener("click", closeNotice);
-      mask.dataset.bound = "1";
-    }
-    if (jumpBtn instanceof HTMLElement && !jumpBtn.dataset.bound) {
-      jumpBtn.addEventListener("click", markSeen);
-      jumpBtn.dataset.bound = "1";
-    }
-
+    const path = location.pathname.slice(import.meta.env.BASE_URL.length).replace(/^\/|\/+$/g, '');
+    if (!version || !['', 'zh-cn'].includes(path) || new URLSearchParams(location.search).get('search')?.trim()) return;
+    try {
+      if (localStorage.getItem(seenKey) === version) return;
+    } catch { /* 无法读取时仍允许查看更新 */ }
+    byId(prefix + '-jump-btn')?.addEventListener('click', markSeen);
     controller.open();
   }
 
-  const safeInitGuide = () => {
-    try {
-      initBlogGuide();
-    } catch (error) {
-      console.error("[guide] blog guide init failed", error);
+  onPageLifecycle(() => {
+    bindDialog('guide');
+    bindDialog('update');
+    if (!document.querySelector('.post-right-sidebar')) {
+      initBackToTop(byId('backtop-global'), byId('progress-circle-global'), { shownDisplay: 'flex' });
     }
-  };
-
-  const safeInitUpdateNotice = () => {
-    try {
-      initBlogUpdateNotice();
-    } catch (error) {
-      console.error("[guide] update notice init failed", error);
-    }
-  };
-
-  const initAll = () => {
-    safeInitGuide();
-    safeInitUpdateNotice();
-  };
-  // 模块脚本（提供 __blogModalApi）是 deferred，DOMContentLoaded 时才可用
-  document.addEventListener("DOMContentLoaded", initAll);
-  document.addEventListener("astro:page-load", initAll);
-  document.addEventListener("astro:after-swap", initAll);
-  if (document.readyState !== "loading") initAll();
-</script>
-
-<script>
-  import { initBackToTop } from "../utils/back-to-top";
-
-  function initGlobalBackTop() {
-    if (document.querySelector('.post-right-sidebar')) return;
-
-    initBackToTop(
-      document.getElementById('backtop-global'),
-      document.getElementById('progress-circle-global'),
-      { shownDisplay: 'flex' }
-    );
-  }
-
-  document.addEventListener('astro:page-load', initGlobalBackTop);
-  document.addEventListener('astro:after-swap', initGlobalBackTop);
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() {
-      if (document.getElementById('backtop-global')) initGlobalBackTop();
-    });
-  } else {
-    if (document.getElementById('backtop-global')) initGlobalBackTop();
-  }
+  });
 </script>
 
 <style is:global>
-#blog-guide-modal #blog-guide-mask {
+:is(#blog-guide-mask, #blog-update-mask) {
   opacity: 0;
   transition: opacity 220ms ease;
 }
-
-#blog-guide-modal .blog-guide-panel {
+.blog-guide-panel, .blog-update-panel {
   opacity: 0;
-  transform: translateY(18px) scale(0.96);
-  transition: opacity 260ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: translateY(16px) scale(.97);
+  transition: opacity 260ms cubic-bezier(.2,.8,.2,1), transform 260ms cubic-bezier(.2,.8,.2,1);
 }
-
-#blog-guide-modal.is-open #blog-guide-mask {
+.is-open > :is(#blog-guide-mask, #blog-update-mask),
+.is-open :is(.blog-guide-panel, .blog-update-panel) {
   opacity: 1;
-}
-
-#blog-guide-modal.is-open .blog-guide-panel {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-#blog-update-modal #blog-update-mask {
-  opacity: 0;
-  transition: opacity 220ms ease;
-}
-
-#blog-update-modal .blog-update-panel {
-  opacity: 0;
-  transform: translateY(16px) scale(0.97);
-  transition: opacity 260ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-#blog-update-modal.is-open #blog-update-mask {
-  opacity: 1;
-}
-
-#blog-update-modal.is-open .blog-update-panel {
-  opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: none;
 }
 
 .mobile-bottom-nav {

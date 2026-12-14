@@ -565,7 +565,7 @@ const {
       const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
       return lines
         .map((line) => {
-          const [province, _lat, _lng, visitedText] = line.split("|");
+          const [province, , , visitedText] = line.split("|");
           return {
             province: String(province || "").trim(),
             city: String(province || "").trim(),
@@ -889,6 +889,51 @@ const {
         });
       }
 
+      function renderMap(name, map, zoom, data, formatter) {
+        mapState.chart.setOption(
+          {
+            backgroundColor: "transparent",
+            tooltip: {
+              trigger: "item",
+              backgroundColor: themeColors.tooltipBg,
+              borderColor: themeColors.tooltipBorder,
+              textStyle: { color: themeColors.tooltipText },
+              formatter,
+            },
+            series: [
+              {
+                name,
+                type: "map",
+                map,
+                roam: true,
+                zoom,
+                label: {
+                  show: true,
+                  color: themeColors.subtle,
+                  fontSize: 10,
+                },
+                emphasis: {
+                  label: {
+                    color: themeColors.text,
+                    fontWeight: "bold",
+                  },
+                  itemStyle: {
+                    areaColor: themeColors.mapEmphasis,
+                  },
+                },
+                itemStyle: {
+                  areaColor: themeColors.mapArea,
+                  borderColor: themeColors.mapBorder,
+                  borderWidth: 1,
+                },
+                data,
+              },
+            ],
+          },
+          true,
+        );
+      }
+
       async function renderChinaView() {
         mapState.currentLevel = "country";
         mapState.currentProvinceName = "";
@@ -957,52 +1002,11 @@ const {
             };
           });
 
-          mapState.chart.setOption(
-            {
-              backgroundColor: "transparent",
-              tooltip: {
-                trigger: "item",
-                backgroundColor: themeColors.tooltipBg,
-                borderColor: themeColors.tooltipBorder,
-                textStyle: { color: themeColors.tooltipText },
-                formatter: (params) => {
-                  const count = getVisitedCountInProvince(params.name);
-                  const action = editable ? "点击进入城市视图" : "点击查看城市分布";
-                  return `<div style="font-weight:600;color:${themeColors.tooltipText}">${params.name}</div><div style="color:${themeColors.tooltipText}">已标记城市：${count}</div><div style="margin-top:4px;color:${themeColors.tooltipAction};font-size:12px">${action}</div>`;
-                },
-              },
-              series: [
-                {
-                  name: "中国",
-                  type: "map",
-                  map: countryMapName,
-                  roam: true,
-                  zoom: 1.16,
-                  label: {
-                    show: true,
-                    color: themeColors.subtle,
-                    fontSize: 10,
-                  },
-                  emphasis: {
-                    label: {
-                      color: themeColors.text,
-                      fontWeight: "bold",
-                    },
-                    itemStyle: {
-                      areaColor: themeColors.mapEmphasis,
-                    },
-                  },
-                  itemStyle: {
-                    areaColor: themeColors.mapArea,
-                    borderColor: themeColors.mapBorder,
-                    borderWidth: 1,
-                  },
-                  data: seriesData,
-                },
-              ],
-            },
-            true,
-          );
+          renderMap("中国", countryMapName, 1.16, seriesData, (params) => {
+            const count = getVisitedCountInProvince(params.name);
+            const action = editable ? "点击进入城市视图" : "点击查看城市分布";
+            return `<div style="font-weight:600;color:${themeColors.tooltipText}">${params.name}</div><div style="color:${themeColors.tooltipText}">已标记城市：${count}</div><div style="margin-top:4px;color:${themeColors.tooltipAction};font-size:12px">${action}</div>`;
+          });
           setMapError("");
         } finally {
           setLoading(false);
@@ -1033,54 +1037,13 @@ const {
 
           const data = buildProvinceData(geoJson, provinceName);
 
-          mapState.chart.setOption(
-            {
-              backgroundColor: "transparent",
-              tooltip: {
-                trigger: "item",
-                backgroundColor: themeColors.tooltipBg,
-                borderColor: themeColors.tooltipBorder,
-                textStyle: { color: themeColors.tooltipText },
-                formatter: (params) => {
-                  const isVisited = Number(params.value) > 0;
-                  if (editable) {
-                    return `<div style="font-weight:600;color:${themeColors.tooltipText}">${params.name}</div><div style="color:${themeColors.tooltipText}">${isVisited ? "已去过" : "未标记"}</div><div style="margin-top:4px;color:${themeColors.tooltipAction};font-size:12px">点击切换状态</div>`;
-                  }
-                  return `<div style="font-weight:600;color:${themeColors.tooltipText}">${params.name}</div><div style="color:${themeColors.tooltipText}">${isVisited ? "已去过" : "未标记"}</div>`;
-                },
-              },
-              series: [
-                {
-                  name: provinceName,
-                  type: "map",
-                  map: mapId,
-                  roam: true,
-                  zoom: 0.92,
-                  label: {
-                    show: true,
-                    color: themeColors.subtle,
-                    fontSize: 10,
-                  },
-                  emphasis: {
-                    label: {
-                      color: themeColors.text,
-                      fontWeight: "bold",
-                    },
-                    itemStyle: {
-                      areaColor: themeColors.mapEmphasis,
-                    },
-                  },
-                  itemStyle: {
-                    areaColor: themeColors.mapArea,
-                    borderColor: themeColors.mapBorder,
-                    borderWidth: 1,
-                  },
-                  data,
-                },
-              ],
-            },
-            true,
-          );
+          renderMap(provinceName, mapId, 0.92, data, (params) => {
+            const isVisited = Number(params.value) > 0;
+            if (editable) {
+              return `<div style="font-weight:600;color:${themeColors.tooltipText}">${params.name}</div><div style="color:${themeColors.tooltipText}">${isVisited ? "已去过" : "未标记"}</div><div style="margin-top:4px;color:${themeColors.tooltipAction};font-size:12px">点击切换状态</div>`;
+            }
+            return `<div style="font-weight:600;color:${themeColors.tooltipText}">${params.name}</div><div style="color:${themeColors.tooltipText}">${isVisited ? "已去过" : "未标记"}</div>`;
+          });
         } finally {
           setLoading(false);
         }

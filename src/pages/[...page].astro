@@ -16,15 +16,12 @@ import homeCoverSignatures from '@/data/home-cover';
 const { page } = Astro.props;
 const currentLang = 'zh-cn';
 const t = i18nit(currentLang);
-const coverSignatures = homeCoverSignatures;
-
 export const getStaticPaths = (async ({ paginate }) =>
   paginate(await getBlogEntrySort(), { pageSize: siteConfig.pageSize })
 ) satisfies GetStaticPaths;
 
-
-
-const pageTitle = `${siteConfig.title} - ${siteConfig.subTitle}`;
+// 浏览器标签只显示站点标语，不再带站点名前缀（截图中的旧标签过长）
+const pageTitle = '记录探索、创造与日常';
 const allEntries = await getBlogEntrySort();
 const latestUpdatedEntry = allEntries.reduce((latest, current) => {
   if (!current.data.updatedDate) return latest;
@@ -36,7 +33,6 @@ const updateNotice = latestUpdatedEntry && latestUpdatedEntry.data.updatedDate
   ? {
       title: latestUpdatedEntry.data.title,
       url: getRelativeLocaleUrl(currentLang, `/blog/${latestUpdatedEntry.id}`),
-      updatedAt: latestUpdatedEntry.data.updatedDate.toISOString(),
       version: `${latestUpdatedEntry.id}::${latestUpdatedEntry.data.updatedDate.toISOString()}`,
     }
   : null;
@@ -44,7 +40,7 @@ const updateNotice = latestUpdatedEntry && latestUpdatedEntry.data.updatedDate
 ---
 
 <MainPageLayout title={pageTitle} lang={currentLang} updateNotice={updateNotice}>
-  <Cover title={t("cover.title.home")} subTitle={t("cover.subTitle.home")} signatures={coverSignatures} />
+  <Cover title={t("cover.title.home")} subTitle={t("cover.subTitle.home")} signatures={homeCoverSignatures} />
     <PostPage page={page} />
     <Navi page={page} />
 </MainPageLayout>

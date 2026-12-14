@@ -1,34 +1,12 @@
 <script>
-function initHeaderScroll() {
-  const header = document.getElementById('main-header');
-  if (!header) return;
+  import { onPageScoped } from '@utils/page-lifecycle';
 
-  let ticking = false;
-
-  function updateHeader() {
-    const currentScrollY = window.scrollY;
-    if (header) {
-      header.classList.toggle('header-scrolled', currentScrollY > 4);
-    }
-    ticking = false;
-  }
-
-  function onScroll() {
-    if (!ticking) {
-      window.requestAnimationFrame(updateHeader);
-      ticking = true;
-    }
-  }
-
-  const oldHeaderScrollHandler = (window as any).__headerScrollHandler;
-  if (oldHeaderScrollHandler) {
-    window.removeEventListener('scroll', oldHeaderScrollHandler);
-  }
-  window.addEventListener('scroll', onScroll, { passive: true });
-  (window as any).__headerScrollHandler = onScroll;
-  onScroll();
-}
-
-document.addEventListener('astro:page-load', initHeaderScroll);
-document.addEventListener('astro:after-swap', initHeaderScroll);
+  onPageScoped(cleanup => {
+    const header = document.getElementById('main-header');
+    if (!header) return;
+    const update = () => header.classList.toggle('header-scrolled', window.scrollY > 4);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    cleanup(() => window.removeEventListener('scroll', update));
+  });
 </script>

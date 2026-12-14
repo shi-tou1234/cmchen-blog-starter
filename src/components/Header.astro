@@ -104,15 +104,11 @@ const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
   isolation: isolate;
 }
 
-/* 滚动切类刻意不做视觉变化：移动端滚动会收起 logo 区，
-   顶栏一旦有背景，收起后会残留成一条空白横档 */
-#main-header.header-scrolled {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-#main-header .header-inner {
-  background: transparent !important;
+/* 只给仍在屏幕上的控件衬底，移动端收起标题后不留整条空栏。 */
+.header-scrolled :is(.header-logo, .header-tools, #nav-bar-list) {
+  background: var(--bg-color);
+  box-shadow: 0 0 0 5px var(--bg-color);
+  border-radius: var(--radius-card-sm);
 }
 
 .header-inner {
@@ -133,11 +129,7 @@ const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
   letter-spacing: 1px;
 }
 
-/* 电脑端：把标题区与工具栏分别推到文章卡片左右两侧的留白里。
-   旧版卡片宽 min(720px,88vw)，header 容器 min(1024px,90vw)，两侧留白充足；
-   今天的图文融合卡片拓宽到 min(1080px,92vw)，留白被吃掉，header 元素就压到了封面上。
-   这里沿用旧版「header 比卡片宽」的比例：卡片在桌面端收回到 min(960px,84vw)，
-   两侧元素则贴到视口边缘（留 12px 安全边距），位移量按外侧留白钳制，窄屏也不会被挤出屏幕。 */
+/* 宽屏标题和工具贴近两侧，给中间的文章留出空间。 */
 @media (min-width: 768px) {
   .header-logo {
     transform: translateX(max(-240px, calc((var(--header-width) - 100vw) / 2 + 12px)));
@@ -336,39 +328,6 @@ const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
     transition: none;
   }
 }
-
-  #mobile-menu {
-    display: block;
-    opacity: 0;
-    transform: translateY(-10px) scale(0.97);
-    transform-origin: top right;
-    filter: blur(6px);
-    pointer-events: none;
-    transition: opacity 0.24s ease, transform 0.24s ease, filter 0.24s ease;
-  }
-
-  #mobile-menu:not(.hidden) {
-    display: block;
-  }
-
-  #mobile-menu.is-open {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-    pointer-events: auto;
-  }
-
-  #mobile-menu.is-tiny-screen {
-    top: 0;
-    right: 0;
-    width: min(84vw, 300px);
-    height: 100vh;
-    border-radius: 0;
-    border-top: 0;
-    border-right: 0;
-    padding-top: 3.8rem;
-    overflow-y: auto;
-  }
 
 </style>
 
