@@ -9,6 +9,7 @@
 
   const homeUrl = baseUrl('/');
 
+  /** 全局快捷键：在非输入状态且没有弹层时，按 / 或 Ctrl/Cmd+K 打开搜索，提供服务端渲染页面的键盘入口 */
   function initKeyboardShortcuts() {
     if (window.__keyboardShortcutsBound) return;
     window.__keyboardShortcutsBound = true;

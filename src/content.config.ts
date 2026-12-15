@@ -1,3 +1,8 @@
+/**
+ * 内容集合定义：
+ * - blog：每篇文章一个目录，目录下按语言存放 Markdown（如 zh-cn.md）；可选字段在此统一归一化
+ * - spec：站点固定页（如 about）的文案文件
+ */
 import { defineCollection, z } from 'astro:content'
 import { glob } from "astro/loaders";
 

@@ -13,6 +13,10 @@ const className = Astro.props.class
 </div>
 
 <script>
+  /**
+   * 文章正文交互：图片灯箱（缩放/拖拽/多图切换，开合与焦点交给 modal.ts）、代码块复制按钮及状态反馈、
+   * 图片加载骨架与尺寸稳定，以及 `!!文本!!` 剧透的点击揭示逻辑（桌面 3 秒后自动恢复，移动端滚动后恢复）。
+   */
   import { createModalController, type ModalController } from "../../utils/modal";
   import { copyText } from "../../utils/copy";
 
@@ -225,6 +229,7 @@ const className = Astro.props.class
     }
   }
 
+  /** 清理灯箱：销毁弹层控制器、移除创建的 DOM 并释放全局监听与指针状态 */
   function cleanupImageLightbox({ remove = false } = {}) {
     const lightbox = document.getElementById(LIGHTBOX_ID);
     lightboxController?.destroy();
@@ -329,6 +334,7 @@ const className = Astro.props.class
     });
   }
 
+  /** 创建（或复用页面中已有的）图片灯箱 DOM，并绑定缩放、切换与拖拽控制器 */
   function ensureImageLightbox(): HTMLElement {
     let lightbox = document.getElementById(LIGHTBOX_ID);
     if (lightbox instanceof HTMLElement) {
@@ -560,6 +566,7 @@ const className = Astro.props.class
     return figcaption?.textContent?.trim() || img.getAttribute('alt') || img.getAttribute('title') || '';
   }
 
+  /** 从被点击的图片打开灯箱：收集同页正文图片作为可切换列表，显示对应序号并重置缩放 */
   function openImageLightbox(img: HTMLImageElement) {
     const lightbox = ensureImageLightbox();
     lightboxState.currentImages = getMarkdownImages();
@@ -602,6 +609,7 @@ const className = Astro.props.class
     button.setAttribute('aria-label', state === 'copied' ? copyDoneLabel : copyButtonLabel);
   }
 
+  /** 给每个代码块追加「复制」按钮：复制成功短暂显示「已复制」，失败显示「复制失败」后恢复 */
   function initCodeCopyButtons() {
     const codeBlocks = Array.from(document.querySelectorAll('.markdown-content pre'));
     if (codeBlocks.length === 0) return;
@@ -647,6 +655,7 @@ const className = Astro.props.class
     });
   }
 
+  /** 为正文图片绑定加载骨架与点击放大预览 */
   function stabilizeMarkdownImages() {
     const images = document.querySelectorAll('.markdown-content img');
     images.forEach((img) => {
@@ -657,6 +666,7 @@ const className = Astro.props.class
     });
   }
 
+  /** 剧透（.spoiler）交互：点击后显示原文；桌面端 3 秒后自动恢复遮蔽，移动端在点击 3 秒后滚动时恢复 */
   function setupSpoilers() {
     const spoilers = document.querySelectorAll('.spoiler');
     

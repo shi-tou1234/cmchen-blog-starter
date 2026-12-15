@@ -1,3 +1,11 @@
+/**
+ * 后台客户端核心运行时：
+ * - 创建全局唯一的 AdminService 实例，并恢复上次确认过的 API 端点
+ * - 管理登录会话/会话凭据、GitHub Token 与分支草稿（记住 Token 与否分存 localStorage / sessionStorage）
+ * - 预览编辑器会话的暂存与回填（含冲突确认）
+ * - 上传文章资源/关于页音乐、PDF 转图片等浏览器侧工具
+ * 更上层的事件绑定在 admin/ 下各模块，统一由此处导出的方法操作。
+ */
 import {
   AdminService,
   sanitizeFileName,
@@ -70,6 +78,7 @@ export function setCategoryOptionMeta(meta: typeof categoryOptionMeta) {
 }
 
 // Utility functions
+/** 在页面指定元素上显示一条操作反馈，isError 为 true 时用红色提示 */
 export function setMsg(el: HTMLElement | null | undefined, message: string, isError = false) {
   if (!el) return;
   el.textContent = message;
@@ -92,6 +101,7 @@ export function parsePostFrontmatter(markdown: string): { frontmatter: Record<st
   return { frontmatter, content: matched[2] || "" };
 }
 
+/** 登录成功后隐藏登录区、显示后台主面板 */
 export function unlockPanel() {
   const loginSection = document.getElementById("login-section");
   const adminPanel = document.getElementById("admin-panel");
@@ -128,14 +138,17 @@ export function hasValidSession(): boolean {
   return isValidSessionProof(sessionStorage.getItem(SESSION_KEY));
 }
 
+/** 从 GitHub 连接面板的输入框读取当前 Token */
 export function getToken() {
   return ((document.getElementById("gh-token") as HTMLInputElement | null)?.value || "").trim();
 }
 
+/** 读取目标分支（未填写时默认 main） */
 export function getBranch() {
   return ((document.getElementById("gh-branch") as HTMLInputElement | null)?.value || "main").trim();
 }
 
+/** 读取连接面板当前选择的 API 入口，选 custom 时取自定义输入框（去掉末尾斜杠） */
 export function getActiveApiUrl() {
   const selectEl = document.getElementById("gh-api-endpoint") as HTMLSelectElement | null;
   const sel = selectEl?.value || GITHUB_API_DEFAULT;
@@ -233,6 +246,7 @@ export function syncApiBase(): boolean {
   return true;
 }
 
+/** 启动时恢复已保存的 Token、分支与 API 端点选择，并同步到连接面板控件 */
 export function loadGitHubDraft() {
   const tokenInput = document.getElementById("gh-token");
   const branchInput = document.getElementById("gh-branch");
@@ -274,6 +288,7 @@ export function loadGitHubDraft() {
   }
 }
 
+/** 保存连接面板当前 Token / 分支 / API 端点；勾选「记住 Token」时长期保存在 localStorage，否则仅当前标签会话有效 */
 export function saveGitHubDraft() {
   const token = getToken();
   const branch = getBranch();
@@ -418,6 +433,7 @@ export async function listBlogMarkdownEntries(token: string, branch: string) {
   return adminService.listBlogMarkdownEntries(token, branch);
 }
 
+/** 把 File 读成纯 base64 字符串（不含 data: 前缀），供 GitHub Contents API 上传使用 */
 export async function fileToBase64(file: File) {
   const arrayBuffer = await file.arrayBuffer();
   const bytes = new Uint8Array(arrayBuffer);
@@ -426,6 +442,7 @@ export async function fileToBase64(file: File) {
   return btoa(binary);
 }
 
+/** 上传文章配套图片到 src/content/blog/<slug>/assets/，返回文件名与 MIME 类型供编辑器插入 Markdown */
 export async function uploadBlogAssetFile({ slug, lang, file, token, branch }: {
   slug: string; lang: string; file: File; token: string; branch: string;
 }) {
@@ -436,6 +453,7 @@ export async function uploadBlogAssetFile({ slug, lang, file, token, branch }: {
   return { name: safeName, type: file.type || "application/octet-stream" };
 }
 
+/** 上传关于页音乐到 public/music/，返回站点可访问的 URL（带 BASE_URL 前缀） */
 export async function uploadAboutMusicFile({ file, token, branch }: {
   file: File; token: string; branch: string;
 }) {
@@ -448,6 +466,7 @@ export async function uploadAboutMusicFile({ file, token, branch }: {
   return { name: safeName, url: publicUrl.startsWith("/") ? publicUrl : `/${publicUrl}` };
 }
 
+/** 用 pdf.js 把 PDF 每一页渲染成白底 WebP 文件，供后台插入文章或素材 */
 export async function renderPdfPagesToImages(file: File) {
   const pdfjsLib = await import("pdfjs-dist");
   const workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs";

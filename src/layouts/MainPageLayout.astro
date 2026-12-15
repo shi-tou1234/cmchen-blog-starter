@@ -137,6 +137,10 @@ const navToolsLabel = '工具栏';
 
 
 <script>
+  /**
+   * 首页/列表页脚本：绑定「博客使用指南」与「更新提示」弹层（modal.ts），按版本记录更新提示的已读状态，
+   * 并初始化移动端底部导航与返回顶部按钮。
+   */
   import { createModalController } from '@utils/modal';
   import { onPageLifecycle } from '@utils/page-lifecycle';
   import { initBackToTop } from '@utils/back-to-top';

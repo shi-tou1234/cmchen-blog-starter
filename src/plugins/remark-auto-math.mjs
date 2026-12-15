@@ -1,3 +1,9 @@
+/**
+ * 自动识别数学公式：
+ * - 仅含一个公式的段落（含「(...)」「[...]」包裹）升级为独立 math 块
+ * - 正文行内形如 (x^2)、(a+b)/2 或含 LaTeX 命令的片段转换为 inlineMath
+ * 纯文本、代码块、链接和已有公式内部会被跳过，避免误伤普通括号文本。
+ */
 import { visit } from 'unist-util-visit';
 import { shouldSkipParent } from './plugin-utils.mjs';
 

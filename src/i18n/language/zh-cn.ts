@@ -1,3 +1,4 @@
+/** 简体中文 UI 文案（当前站点唯一语言包，含 {count} 等占位符的句子由 translation.ts 替换） */
 import type { Translation } from "@i18n/key";
 
 const translation: Translation = {

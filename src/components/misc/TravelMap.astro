@@ -440,6 +440,11 @@ const {
 
 <script>
   // @ts-nocheck — 地图组件为回退后的原始宽松类型实现，待后续重新标注
+  /**
+   * 旅行地图：读取关于页配置的到访城市，用 ECharts + 高德行政区划 GeoJSON 绘制中国/省份地图。
+   * 支持点击省份下钻、点选城市切换到访状态并同步到存储输入框（后台可回写 about-personal.ts）；
+   * 地图数据优先加载 public/maps 本地文件，缺失时再请求远程 GeoJSON。
+   */
   import { externalUrlsConfig } from "../../config";
 
   (function setupTravelMap() {
@@ -590,6 +595,7 @@ const {
         });
     }
 
+    /** 加载指定行政区划的 GeoJSON：优先本地 maps/provinces，失败再依次尝试高德新版与旧版接口，结果进内存缓存 */
     async function fetchGeoJson(adcode) {
       const code = String(adcode || "").trim();
       if (!code) {
@@ -628,6 +634,7 @@ const {
       throw new Error(`地图加载失败: ${code}${reason}`);
     }
 
+    /** 加载随站点发布的全国地图 public/maps/china.full.json（离线可用） */
     async function fetchLocalChinaGeoJson() {
       const cacheKey = "local-100000";
       if (globalGeoCache.has(cacheKey)) {
@@ -652,6 +659,7 @@ const {
       return `${province} · ${city}`;
     }
 
+    /** 生成地图内的短暂提示条（约 2.2 秒后自动消失），错误态为红色 */
     function createNotifier(notifEl) {
       let timer = null;
       return function notify(message, isError = false) {
@@ -666,6 +674,7 @@ const {
       };
     }
 
+    /** 初始化单个地图容器：读取初始城市、按需动态加载 ECharts、进入视口后才开始渲染；可编辑模式下把选择回写到存储输入框 */
     function bindWrapper(wrapper) {
       if (!(wrapper instanceof HTMLElement) || activeWrappers.has(wrapper)) return;
 
@@ -761,6 +770,7 @@ const {
         return input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement ? input : null;
       }
 
+      /** 把已到访城市序列化写回关联的输入框，并广播 travel-map-change 供后台表单同步 */
       function syncStorage() {
         if (!editable || !storageInputId) return;
         const input = getStorageInput();
@@ -778,6 +788,7 @@ const {
         );
       }
 
+      /** 根据已到访列表重建索引：省份集合与「省份 → 已到访城市集合」，供地图着色和计数使用 */
       function rebuildVisitedIndex() {
         mapState.visitedProvinceNameSet.clear();
         mapState.visitedCitySetByProvince.clear();
@@ -799,6 +810,7 @@ const {
         });
       }
 
+      /** 按搜索框过滤并渲染已标记城市标签；可编辑模式点击标签可移除该城市 */
       function renderCityList() {
         if (!(cityListEl instanceof HTMLElement)) return;
         const query = searchEl instanceof HTMLInputElement ? searchEl.value.trim().toLowerCase() : "";
@@ -842,6 +854,7 @@ const {
         }
       }
 
+      /** 更新「已到访城市数 / 省份数」统计并同步城市标签列表 */
       function updateStats() {
         if (visitedCityCountEl instanceof HTMLElement) {
           visitedCityCountEl.textContent = String(visitedMap.size);
@@ -934,6 +947,7 @@ const {
         );
       }
 
+      /** 渲染全国视图：优先本地全国地图，失败回退远程 GeoJSON；按省份是否到访着色，点击省份进入省内城市视图 */
       async function renderChinaView() {
         mapState.currentLevel = "country";
         mapState.currentProvinceName = "";
@@ -1157,6 +1171,7 @@ const {
         }
       }, { signal });
 
+      /** 按需初始化 ECharts 并渲染全国地图；容器离开文档或换页时通过 lifetime 中止异步任务并销毁实例 */
       async function initializeMap() {
         setMapError("");
         setLoading(true);
@@ -1200,6 +1215,7 @@ const {
       });
     }
 
+    /** 页面加载/换页后绑定页面上所有地图容器，并清理已移除容器留下的实例与监听 */
     function initTravelMapWrappers() {
       for (const [wrapper, cleanup] of activeWrappers) {
         if (wrapper.isConnected) continue;

@@ -47,6 +47,7 @@ const typewriterEnabled = Array.isArray(signatures) && signatures.length > 0;
 </style>
 
 <script is:inline>
+    /** 首页封面标语打字机：循环逐字打出再逐字删除 data-signatures 中的签名；减少动效偏好或仅一条时静态展示首句 */
     function initCoverTypewriter() {
         const root = document.querySelector('[data-cover-typewriter]');
         if (!(root instanceof HTMLElement)) return;

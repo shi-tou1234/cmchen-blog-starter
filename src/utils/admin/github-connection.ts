@@ -1,3 +1,7 @@
+/**
+ * 后台「GitHub 连接」面板事件：
+ * Token / 分支 / 记住 Token / API 端点（含自定义代理）的保存同步，以及自动检测与测试连接。
+ */
 import {
   adminService,
   setMsg,

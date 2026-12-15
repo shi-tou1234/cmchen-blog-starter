@@ -1,4 +1,5 @@
 <script>
+/** 头部标题切片碎裂效果：把标题拆成字符基底与碎片两层并驱动碎裂/重组动画，仅在精细指针且未开启减弱动效时启用 */
 function initHeaderLogoFracture() {
   const previousCleanup = (window as any).__headerLogoFractureCleanup;
   if (previousCleanup) {

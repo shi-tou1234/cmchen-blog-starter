@@ -386,8 +386,14 @@ function getIntensityLevel(count: number, maxCount: number): number {
 </MainPageLayout>
 
 <script>
+  /**
+   * 关于页脚本：渲染 GitHub 提交热力图副标题与按提交次数着色的格子；页面没有构建期静态快照时
+   * 从 GitHub API 分页拉取该时间段的提交记录来刷新热力图（请求失败则保留静态快照），
+   * 同时绑定热力图重试/悬停提示与音乐播放器曲目切换。
+   */
   import { externalUrlsConfig } from '@/config';
   import { runWhenNearViewport } from '@utils/viewport';
+  /** 根据容器的 data-days / data-total 写入热力图副标题（过去 N 天 · 共 M 次提交） */
   function renderHeatmapSubtitle() {
     const subtitleEl = document.getElementById('about-heatmap-subtitle');
     if (!subtitleEl) return;
@@ -401,6 +407,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
     return `background: color-mix(in srgb, var(--link-color) ${20 + level * 18}%, var(--hover-bg-color));`;
   }
 
+  /** 按提交次数占最大值的比例分 0–4 五档，返回对应热力格背景色（0 档为空白格颜色） */
   function getClientIntensityLevel(count: number, maxCount: number): number {
     if (count <= 0) return 0;
     const ratio = count / Math.max(maxCount, 1);
@@ -410,6 +417,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
     return 4;
   }
 
+  /** 从 GitHub API 分页拉取该时间段的提交记录，按日期重新统计并给热力格着色；任何非 2xx 响应都保留构建期静态快照 */
   async function refreshCommitHeatmap() {
     const cells = Array.from(document.querySelectorAll('[data-commit-cell="1"][data-date]'));
     if (cells.length === 0) return;
@@ -510,6 +518,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
     });
   }
 
+  /** 关于页初始化入口：渲染热力图副标题（无静态快照时拉取数据）、绑定重试与悬停提示，并初始化音乐播放器曲目切换 */
   function initAboutPage() {
     const subtitle = document.getElementById('about-heatmap-subtitle');
     if (!subtitle || subtitle.dataset.initialized) return;

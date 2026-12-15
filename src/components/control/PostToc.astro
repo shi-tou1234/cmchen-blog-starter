@@ -29,6 +29,10 @@ const { title } = Astro.props;
 </div>
 
 <script>
+  /**
+   * 文章浮动目录：复用 post-toc.ts 的标题数据，滚动时二分定位当前章节、更新目录进度条与百分比；
+   * 点击条目平滑滚动到对应标题，换页时注销监听。
+   */
   import { onPageLifecycle, pageSignal } from "../../utils/page-lifecycle";
   import { getScrollProgressPercent } from "../../utils/scroll";
   import { activeTocId, getTocHeadings, scrollToTocHeading } from "../../utils/post-toc";

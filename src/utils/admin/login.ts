@@ -51,6 +51,7 @@ function formatWait(ms: number): string {
   return `${Math.ceil(sec / 60)} 分钟`;
 }
 
+/** 后台登录与修改密码：登录态恢复、失败限速、密码校验成功后写入会话凭据并解锁面板 */
 export function initLoginHandlers(loadPostList: () => Promise<void>) {
   const loginMsg = document.getElementById("login-msg");
   const loginBtn = document.getElementById("login-btn") as HTMLButtonElement | null;

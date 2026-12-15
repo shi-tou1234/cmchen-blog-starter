@@ -1,3 +1,8 @@
+/**
+ * 后台「站点设置」面板事件：读取/保存关于页文案与时间线、个人介绍、关于特质、工具栏链接、
+ * 联系方式、博客指南、站点信息、首页封面签名等。
+ * 配置实际存放在 src/data/*.ts 与 src/content/spec/about/*.md，这里把表单输入转成对应源码再经 GitHub API 提交。
+ */
 import {
   setMsg,
   getToken,
@@ -33,6 +38,7 @@ import {
 
 // ===== Data conversion helpers =====
 
+/** 站点时间线对象数组 → 文本域格式：每行「日期|内容」 */
 function timelineToTextarea(items: { date?: string; content?: string[] }[]) {
   if (!Array.isArray(items)) return "";
   const lines: string[] = [];
@@ -47,6 +53,7 @@ function timelineToTextarea(items: { date?: string; content?: string[] }[]) {
   return lines.join("\n");
 }
 
+/** 文本域「日期|内容」多行 → 时间线数组，同一天的多条内容合并到同一项的 content 数组 */
 function textareaToTimeline(raw: string) {
   const lines = String(raw || "")
     .split(/\r?\n/)
@@ -71,6 +78,7 @@ function textareaToTimeline(raw: string) {
   return order.map((date) => ({ date, content: grouped.get(date)! }));
 }
 
+/** 音乐曲目数组 → 文本域格式：每行「标题|歌手|URL」 */
 function musicToTextarea(items: { title?: string; artist?: string; url?: string }[]) {
   if (!Array.isArray(items)) return "";
   return items
@@ -79,6 +87,7 @@ function musicToTextarea(items: { title?: string; artist?: string; url?: string 
     .join("\n");
 }
 
+/** 文本域「标题|歌手|URL」多行 → 曲目数组，丢弃缺少标题或 URL 的行 */
 function textareaToMusic(raw: string) {
   return String(raw || "")
     .split(/\r?\n/)
@@ -91,6 +100,7 @@ function textareaToMusic(raw: string) {
     .filter((item) => item.title && item.url);
 }
 
+/** 规整旅行城市列表：支持字符串简写或对象，只保留已到访项，去重后按省份/城市排序 */
 function normalizeTravelCities(items: any[]) {
   if (!Array.isArray(items)) return [];
   const map = new Map<string, { province: string; city: string; visited: boolean }>();
@@ -154,6 +164,10 @@ interface SettingFiles {
   save(_path: string, _content: string, _message: string): Promise<unknown>;
 }
 
+/**
+ * 为一对 load-/save- 按钮绑定统一处理流程：读取 Token/分支，提供 read/save 两个文件操作，
+ * 把返回的提示写入对应提示区，出错时展示错误信息；load 按钮带 data-setting-load 供批量加载。
+ */
 function bindSetting(action: string, run: (_files: SettingFiles) => Promise<string>) {
   const name = action.replace(/^(load|save)-/, "");
   const button = document.getElementById(action + "-btn");
@@ -208,6 +222,7 @@ function bindTextSettings<K extends string>(
   });
 }
 
+/** 绑定后台「站点设置」区域所有加载/保存按钮与上传逻辑 */
 export function initSiteSettingsHandlers() {
   // About markdown
   bindSetting("load-about-markdown", async ({ read }) => {

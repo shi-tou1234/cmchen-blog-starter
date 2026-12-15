@@ -1,3 +1,11 @@
+/**
+ * 后台「文章管理」主模块：
+ * - 文章列表加载/选择、分类选项加载与主/子/三级分类联动
+ * - 编辑器载入、保存与发布（保存前比对远端 SHA 防覆盖）、PDF/图片上传、Markdown 片段插入
+ * - 本地草稿：按「分支 + 文章/新建 + 语言」分作用域保存恢复点，带自动保存、覆盖前备份与恢复
+ * - 实时预览 iframe 的 postMessage 同步、本地 .md 导入、删除前扫描与确认
+ * 所有交互入口由 initPostHandlers() 统一绑定。
+ */
 import {
   setMsg,
   getToken,
@@ -119,6 +127,7 @@ function setSelectedPostPath(path: string) {
   });
 }
 
+/** 当前选中的文章路径（空字符串表示正在新建） */
 function getSelectedPostPath(): string {
   const container = (document.getElementById("post-select") as HTMLElement | null);
   return container?.querySelector<HTMLElement>(".post-list-item.is-selected")?.dataset.path || "";
@@ -173,10 +182,12 @@ function setAutosaveStatus(status: AutosaveStatus) {
     status === "error" ? "保存失败 · 请重试" : "";
 }
 
+/** 单篇文章草稿的作用域键：分支 + 文章路径 */
 function getPostDraftScope(path: string, branch: string): string {
   return `post:${(branch || "main").trim()}:${path}`;
 }
 
+/** 当前编辑器对应的草稿作用域：已选文章按文章路径，否则按「新建：分支:语言」；同一路径在不同分支的草稿互相隔离 */
 function getDraftScope(branch?: string): string {
   const selected = getSelectedPostPath();
   // 草稿按分支隔离：同一路径在不同分支可能是两篇完全不同的文章
@@ -197,6 +208,7 @@ let activePostVersion: { path: string; branch: string; sha?: string } | null = n
 // A restored draft must carry the SHA it was based on, not the latest remote SHA.
 const VERSION_UNKNOWN = "";
 
+/** 读取本地草稿仓库（含旧版单键草稿迁移、损坏数据备份）；任何异常都降级为空仓库，不中断后台操作 */
 function readDraftStore(): DraftStore {
   const empty: DraftStore = { activeScope: "", drafts: {}, backups: {} };
   try {
@@ -289,6 +301,7 @@ function writeDraftStore(store: DraftStore, silent = false): boolean {
   }
 }
 
+/** 把草稿恢复到编辑器表单（标题、slug、语言、日期、描述、封面、分类、正文、置顶） */
 function applyDraft(draft: PostDraft) {
   const setVal = (id: string, val: string) => {
     const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -309,6 +322,7 @@ function applyDraft(draft: PostDraft) {
   syncSubcategoryOptions?.();
 }
 
+/** 把编辑器当前内容保存到指定/当前作用域的草稿恢复点 */
 function savePostDraftLocally(scope?: string): boolean {
   const store = readDraftStore();
   const key = scope || activeDraftScope || store.activeScope || getDraftScope();
@@ -328,6 +342,7 @@ function setActiveDraftScope(scope: string) {
   writeDraftStore(store, true);
 }
 
+/** 恢复指定/当前作用域的草稿到编辑器；若它对应正在编辑的文章，同时把基准 SHA 回退为草稿记录的值 */
 function loadPostDraftLocally(scope?: string): boolean {
   const store = readDraftStore();
   const key = scope || activeDraftScope || getDraftScope();
@@ -382,6 +397,7 @@ function getAdminPageTheme() {
   return "light";
 }
 
+/** 把当前正文、资源前缀与主题推送给预览 iframe（同源限定，仅 admin-preview-update 消息） */
 function pushContentToPreview() {
   const iframe = document.querySelector<HTMLIFrameElement>("#post-preview-iframe");
   if (!iframe?.contentWindow) return;
@@ -898,6 +914,7 @@ function ensurePostSlug(options: { allowSelected?: boolean } = {}) {
 
 // ===== Core post functions =====
 
+/** 后台文章列表的加载入口：拉取全部 Markdown 条目、渲染列表与分类选项，并用请求序号丢弃过期响应 */
 export async function loadPostList() {
   const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
   const selectEl = (document.getElementById("post-select") as HTMLElement | null);
@@ -968,6 +985,7 @@ export async function loadPostList() {
   await loadCategoryOptions(entries, enrichCallback).catch(() => {});
 }
 
+/** 把选中文章的远端内容载入编辑器（保留其 SHA 作为保存基准）；载入前先落盘当前编辑内容，载入期间切走则放弃本次结果 */
 async function loadSelectedPostToEditor() {
   const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
   const selectedPath = getSelectedPostPath();
@@ -1063,6 +1081,7 @@ function insertAtCursor(textarea: HTMLTextAreaElement | null, beforeText: string
   textarea.focus();
 }
 
+/** 按工具栏按钮类型向正文插入对应 Markdown/指令片段（粗体、下划线、模糊、彩虹、拼音、脚注、提示框、音乐/GitHub 卡片等） */
 function insertMarkdownSnippet(type: string) {
   const textarea = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
   if (!textarea || !type) return;
@@ -1117,6 +1136,7 @@ function insertMarkdownSnippet(type: string) {
 
 // ===== Event handler initialization =====
 
+/** 绑定文章管理区域全部事件：新建/载入/保存/删除、分类联动、上传、片段插入、草稿恢复、分支切换与快捷键 */
 export function initPostHandlers() {
   const categorySelect = (document.getElementById("post-category-select") as HTMLSelectElement | null);
   const postSelectEl = (document.getElementById("post-select") as HTMLElement | null);

@@ -1,3 +1,8 @@
+/**
+ * 全站搜索弹窗：基于 Pagefind 做标题/正文检索，支持搜索历史、推荐关键词与分类筛选，
+ * 并把当前查询同步到 URL 的 search / search-category 参数（刷新或分享链接后仍可还原）。
+ * 弹层的开合、焦点圈定与滚动锁交给 modal.ts。
+ */
 import i18nit from '@i18n/translation';
 import { createModalController, hasOpenModal } from './modal';
 import { baseUrl } from './url-utils';
@@ -12,6 +17,7 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
+/** 读取本地搜索历史（最多保留最近 6 条，损坏时返回空数组） */
 function getSearchHistory(): string[] {
   try {
     const items = JSON.parse(localStorage.getItem(historyKey) || '[]');
@@ -21,6 +27,7 @@ function getSearchHistory(): string[] {
   }
 }
 
+/** 把关键词放到历史最前并去重；私密模式下存储不可用时静默忽略 */
 function saveSearchHistory(query: string) {
   try {
     const previous = getSearchHistory().filter((item) => item !== query);
@@ -30,6 +37,7 @@ function saveSearchHistory(query: string) {
   }
 }
 
+/** 将当前搜索词与分类写入 URL 查询参数（replaceState，不新增历史记录） */
 function writeSearchUrl(query: string, category = '') {
   const url = new URL(window.location.href);
   if (query) url.searchParams.set('search', query);

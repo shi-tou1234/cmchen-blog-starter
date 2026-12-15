@@ -39,6 +39,10 @@ import { Icon } from "astro-icon/components";
 
 <script is:inline>
 (function() {
+  /**
+   * 正文字号调节：滑杆范围 80%–150%，写入根元素 --font-size-scale 并持久化到 localStorage。
+   * 拖动时按帧合并写入，并用当前阅读锚点抵消字号变化引起的版面位移；存储不可用时仅本次会话生效。
+   */
   const FONT_SIZE_KEY = 'blog-font-size';
   const DEFAULT_SIZE = 100;
   let _fontSizeAbortController = null;

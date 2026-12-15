@@ -1,4 +1,5 @@
 <script>
+  /** 顶栏滚动状态：滚动超过 4px 时给 #main-header 加 header-scrolled，离开页面时移除监听 */
   import { onPageScoped } from '@utils/page-lifecycle';
 
   onPageScoped(cleanup => {

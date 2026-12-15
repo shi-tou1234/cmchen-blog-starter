@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 const PIC_SUM_COVER = /https:\/\/picsum\.photos\/seed\/[^"'<>\s]+?\/\d+\/\d+(?![\d/])/g;
 
+/** 递归收集目录下所有 HTML 文件路径 */
 async function htmlFiles(directory) {
   const files = [];
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
@@ -15,10 +16,16 @@ async function htmlFiles(directory) {
   return files;
 }
 
+/** 粗校验 JPEG 文件头魔数，防止把错误页/HTML 当成图片写入产物 */
 function isJpeg(buffer) {
   return buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8;
 }
 
+/**
+ * 构建后处理：把 HTML 中残留的 Picsum 随机封面地址下载到本站 dist/_covers 并改写引用。
+ * 只缓存 Picsum 原始种子图，不替换成其他图源；源站不可达时整批只探测一次，保留原 URL。
+ * @returns {Promise<{covers:number,reused:number,downloaded:number,failed:number,unresolved:number}>}
+ */
 // Snapshot the original seed response, never a replacement photo. Warm builds
 // reuse the snapshot; an unavailable source is probed once rather than per post.
 export async function cachePicsumCovers({ site = 'dist', base = '/', cache = 'node_modules/.cache/picsum-covers', fetchImage = fetch, timeout = 8000 } = {}) {

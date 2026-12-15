@@ -266,6 +266,10 @@ const serializedCategoryCounts = JSON.stringify(
 </div>
 
 <script>
+  /**
+   * 归档/分类页浏览器：按分类与时间线筛选文章，支持一级→二级→三级下钻、双层子视图交叉过渡动画，
+   * 把筛选状态同步到 URL 与本地折叠状态；换页时清理计时器、过渡与监听。
+   */
   const archiveCleanups = new Map<HTMLElement, () => void>();
 
   function cleanupArchiveExplorers() {
@@ -377,6 +381,7 @@ const serializedCategoryCounts = JSON.stringify(
       const getLayerChips = (layer: HTMLElement | null) =>
         (layer?.querySelector('.archive-explorer__sub-chips') as HTMLElement | null) ?? null;
 
+      /** 读取 URL 的 category 参数还原初始筛选：无参数用服务端默认，null 表示全部，其余按逗号拆成分类列表 */
       const parseUrlCategories = () => {
         const categoryParam = new URLSearchParams(window.location.search).get('category');
         if (categoryParam === null) return initialCategories;
@@ -388,6 +393,7 @@ const serializedCategoryCounts = JSON.stringify(
           .filter(Boolean);
       };
 
+      /** 把当前选中的分类写回 URL 的 category 参数（replaceState，不新增历史记录） */
       const syncUrlCategories = () => {
         const url = new URL(window.location.href);
         if (selectedCategories.size > 0 || initialCategories.length > 0) {
@@ -400,6 +406,7 @@ const serializedCategoryCounts = JSON.stringify(
         window.history.replaceState(window.history.state, '', url);
       };
 
+      /** 动画用到的幽灵占位节点，按实例 ownerId 清理，避免影响其他实例 */
       const removeGhosts = () => {
         document.querySelectorAll(`.archive-explorer__ghost[data-owner='${ownerId}']`).forEach((ghost) => {
           ghost.remove();
@@ -982,12 +989,14 @@ const serializedCategoryCounts = JSON.stringify(
         }
       };
 
+      /** 退回上一层子视图：有上级则切到上级分类，否则回到顶层筛选 */
       const exitSubView = () => {
         if (viewState === 'top') return;
         if (activePath.length > 1) enterSubView(activePath.slice(0, -1));
         else showTopView([]);
       };
 
+      /** 按 URL 中的分类参数恢复下钻视图（刷新或直接打开分享链接时） */
       const restoreFromUrl = () => {
         const categories = parseUrlCategories();
         const targetCategory = categories[categories.length - 1];
@@ -1060,6 +1069,7 @@ const serializedCategoryCounts = JSON.stringify(
       const sections = [...years, ...months];
       const anyCollapsed = () => sections.some(el => el.dataset.collapsed === 'true');
 
+      /** 把年/月分组的折叠状态持久化到 localStorage */
       const saveFoldState = () => {
         const state = { years: {}, months: {} } as typeof foldStorage;
         for (const { dataset } of sections) {

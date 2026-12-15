@@ -9,6 +9,7 @@ const runtimeSuffix = '天';
 </p>
 
 <script>
+/** 根据建站日期（data-running-since）计算站点已运行天数并写入头部文字，不足 1 天按 1 天计 */
 function updateHeaderRunningDays() {
   const node = document.getElementById('header-running-days');
   if (!node) return;

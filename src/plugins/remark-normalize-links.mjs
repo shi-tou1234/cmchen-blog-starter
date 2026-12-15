@@ -1,3 +1,10 @@
+/**
+ * 规范 Markdown 链接写法，兼容中文输入习惯：
+ * - 把「文字（https://...）」或「[文字]（https://...）」整段转成标准 link 节点
+ * - [文字](url) 与其前后的括号/标点拆开：url 末尾的 ）】》。 归还给正文
+ * - 链接文字本身就是 URL 时统一为清理后的 URL 文本，并合并相邻文本节点
+ * 代码块等节点内部不处理。
+ */
 import { visit } from 'unist-util-visit';
 import { shouldSkipParent } from './plugin-utils.mjs';
 

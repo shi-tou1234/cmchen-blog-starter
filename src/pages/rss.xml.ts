@@ -1,3 +1,4 @@
+/** 生成 /rss.xml：按默认排序输出全站文章的 RSS 2.0 订阅源，标题与描述做 XML 转义 */
 import type { APIRoute } from 'astro'
 import { siteConfig } from '@/config'
 import { getBlogEntrySort } from '@utils/content-utils'

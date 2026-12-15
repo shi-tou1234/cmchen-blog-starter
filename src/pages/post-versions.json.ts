@@ -1,3 +1,7 @@
+/**
+ * 生成 /post-versions.json：以源文件的 Git blob SHA1 作为文章版本指纹（与 GitHub Contents API 返回的 sha 一致），
+ * 后台保存文章前用它比对线上是否已被其他端更新。
+ */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { APIRoute } from 'astro';

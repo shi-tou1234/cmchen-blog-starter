@@ -1,3 +1,4 @@
+/** 「博客使用指南」弹窗的多语言文案；站点当前只展示 zh-cn，en 为预留翻译 */
 export type BlogGuideLocaleContent = {
   title: string;
   subtitle: string;

@@ -29,6 +29,10 @@ import { externalUrlsConfig } from "../../config";
 </section>
 
 <script>
+  /**
+   * Giscus 评论区：进入视口后才创建 iframe（避免拖慢首屏），主题跟随站点明暗切换；
+   * 处理 OAuth 回跳的 giscus 会话参数，换页或销毁时移除 iframe 与监听。
+   */
   import { runWhenNearViewport } from '@utils/viewport';
 
   const GISCUS_ORIGIN = 'https://giscus.app';

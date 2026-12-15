@@ -1,3 +1,9 @@
+/**
+ * Electron 桌面壳主进程：
+ * - 启动时用 serve-handler 在回环地址托管打包内的离线快照（dist/），窗口先显示本地内容
+ * - 同时探测线上站点（ONLINE_URL）：可达且用户未开始阅读时切到线上，否则在页面底部提示可手动切换
+ * - 离线阅读期间定期重探线上；所有外部导航限制为安全的 http/https 地址
+ */
 import { app, BrowserWindow, net } from 'electron';
 import http from 'node:http';
 import path from 'node:path';

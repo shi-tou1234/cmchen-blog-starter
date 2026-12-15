@@ -360,6 +360,10 @@ export function getNowDateTimeLocal(): string {
 
 // ====== AdminService ======
 
+/**
+ * 后台数据服务：封装对 GitHub API 的全部读写（文件元数据/新建/保存/批量删除、目录扫描、连接测试）
+ * 以及后台密码的安全配置加载、校验与修改。不直接操作 DOM，供 admin/core.ts 的封装函数调用。
+ */
 export class AdminService {
   private readonly owner: string;
   private readonly repo: string;
@@ -483,6 +487,7 @@ export class AdminService {
 
   // ---- Security ----
 
+  /** 从部署目录拉取 admin-security.json（含盐、迭代次数、密码哈希）；读取失败时置为未加载状态 */
   async loadSecurityConfig(): Promise<void> {
     try {
       const response = await fetch(this.securityUrl, { cache: "no-store" });
@@ -494,11 +499,13 @@ export class AdminService {
     }
   }
 
+  /** 安全配置状态：configured=已设置密码；unconfigured=首次使用尚未设置；unavailable=配置未成功加载 */
   getSecurityState(): "configured" | "unconfigured" | "unavailable" {
     if (!this.security) return "unavailable";
     return this.security.hash ? "configured" : "unconfigured";
   }
 
+  /** 用 PBKDF2 重新计算输入密码的哈希并与安全配置比对；配置未加载时一律拒绝 */
   async verifyPassword(password: string): Promise<boolean> {
     // 安全配置未加载（salt/hash 为空）时直接拒绝登录，不回退到默认密码
     if (!this.security?.salt || !this.security.hash) {
@@ -524,6 +531,7 @@ export class AdminService {
     return Boolean(this.security?.hash && this.security.iterations < PBKDF2_ITERATIONS);
   }
 
+  /** 修改后台密码：先校验旧密码（首次配置则校验远端未设置），生成新盐与哈希后按远端 SHA 提交 admin-security.json */
   async changePassword(input: ChangePasswordInput): Promise<SecurityConfig> {
     const state = this.getSecurityState();
     if (state === "unavailable") throw new Error("无法读取安全配置，请刷新后重试");
@@ -708,6 +716,7 @@ export class AdminService {
     return ref.object.sha;
   }
 
+  /** 删除前快照：读取目标分支最新提交的完整目录树，列出待删除文件路径，用于后续批量删除时校验分支未被改动 */
   async scanDeleteSnapshot(path: string, directory: boolean, token: string, branch: string) {
     const commitSha = await this.getBranchHead(branch, token);
     const commit = await this.githubRequest(this.repoApiPath(`/git/commits/${commitSha}`), token);
@@ -725,6 +734,7 @@ export class AdminService {
     return { branch, commitSha, baseTree, paths };
   }
 
+  /** 按快照批量删除文件（基于 Git Data API 生成单次提交）；每次提交前校验分支 HEAD 仍等于快照提交，防止误删新改动 */
   async deleteFilesBatch(
     snapshot: Awaited<ReturnType<AdminService["scanDeleteSnapshot"]>>,
     message: string,

@@ -84,6 +84,7 @@ const noRecommendHint = '暂时没有可推荐的文章，去首页逛逛吧～'
 </MainPageLayout>
 
 <script>
+  /** 404 页搜索按钮：点击打开搜索弹窗，脚本不可用时回退到首页 */
   import { getRelativeLocaleUrl } from '@utils/url-utils';
 
   function bindNotFoundSearch() {

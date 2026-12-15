@@ -1,3 +1,9 @@
+/**
+ * 文章分类规则：
+ * - 分类统一归一化为「一级/二级/三级」路径（如 学习笔记 / 数学 / 高数）
+ * - 分类页 URL 参数用 b64- 前缀 + base64url 编码，旧的无前缀中文参数仍按 URI 解码兼容
+ * - 提供按分类/一级分类/父子关系聚合文章的辅助函数，供列表页与分类页共用
+ */
 // 项目类型同步脚本尚未生成高保真 CollectionEntry 类型，此处先用本地回退类型避免编译中断
 type BlogEntryWithLocaleStatus = {
   id: string;
@@ -33,6 +39,7 @@ export function getUncategorizedLabel(lang: string): string {
   return lang.toLowerCase().startsWith('zh') ? '未分类' : 'Uncategorized';
 }
 
+/** 文章带「数学」或数学科目（高数/线代/复变函数/概率论）时，返回「学习笔记/数学[/科目]」路径 */
 function getMathCategoryPath(unique: string[]): string[] | null {
   const subject = unique.find((item) => MATH_SUBJECTS.has(item));
   if (subject) {
@@ -46,6 +53,7 @@ function getMathCategoryPath(unique: string[]): string[] | null {
   return null;
 }
 
+/** 分类归一化：去重去空；数学类补全三级路径，单独的学习笔记子分类（电路/数电等）补上「学习笔记」父级 */
 export function normalizeCategoryItems(categories: string[]): string[] {
   const unique = [...new Set(categories.map((item) => String(item).trim()).filter(Boolean))];
   if (unique.length === 0) return [];
@@ -71,10 +79,12 @@ export function getSubcategoriesFromItems(categories: string[]): string[] {
   return normalizeCategoryItems(categories).slice(1);
 }
 
+/** 编码分类页 URL 参数为 b64-<base64url>，避免中文分类名直接进路径 */
 export function encodeCategoryParam(category: string): string {
   return `${CATEGORY_PARAM_PREFIX}${toBase64Url(category)}`;
 }
 
+/** 解码分类页参数：优先按 b64- 格式解，失败或旧链接则按 URI 组件解码 */
 export function decodeCategoryParam(categoryParam: string): string {
   if (!categoryParam) return '';
 
@@ -96,6 +106,7 @@ export function decodeCategoryParam(categoryParam: string): string {
   }
 }
 
+/** 读取文章分类并归一化（合并旧的 categories 数组与 category 单值）；没有分类时归为「未分类」 */
 export function getPostCategories(
   post: Pick<BlogEntryWithLocaleStatus, 'data'>,
   lang: string,

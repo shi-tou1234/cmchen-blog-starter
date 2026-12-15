@@ -1,3 +1,4 @@
+/** 全站 UI 文案的键结构，语言包按此接口实现，t('a.b') 的路径与这里的嵌套一一对应 */
 export interface Translation {
     site: {
         title: string;

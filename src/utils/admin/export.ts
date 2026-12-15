@@ -1,3 +1,7 @@
+/**
+ * 后台导出：把仓库中的全部文章打包为 ZIP（CSV 元数据表或按语言分目录的 Markdown 原文件）。
+ * 下载过程带超时与换页中止，任一文章读取失败时整体报错，不产出残缺压缩包。
+ */
 import {
   setMsg,
   getToken,
@@ -11,6 +15,7 @@ import {
   parsePostFrontmatter,
 } from "./core";
 
+/** 给异步任务加超时与页面级中止（lifetime）保护，超时或换页时以 reject 结束 */
 async function withTimeout<T>(work: Promise<T>, ms: number, message: string, signal: AbortSignal): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abort: (() => void) | undefined;
@@ -30,6 +35,7 @@ async function withTimeout<T>(work: Promise<T>, ms: number, message: string, sig
   }
 }
 
+/** CSV 字段转义：含逗号、引号或换行时用双引号包裹并转义内部引号 */
 function escapeCsvField(value: string) {
   const str = String(value || "");
   if (str.includes(",") || str.includes('"') || str.includes("\n")) {
@@ -51,6 +57,10 @@ function downloadBlob(blob: Blob, filename: string) {
 
 type ExportFormat = "csv" | "markdown";
 
+/**
+ * 执行一次导出：按需加载 CDN 上的 JSZip，6 并发拉取文章正文，更新进度条后生成并下载 ZIP。
+ * csv：每篇一行元数据 + 汇总表；markdown：按中文/English 目录保存原文。
+ */
 async function exportPosts(format: ExportFormat, msgEl: HTMLElement | null, lifetime: AbortSignal) {
   const progressWrap = document.getElementById("export-progress-wrap");
   const progressBar = document.getElementById("export-progress-bar");
@@ -154,6 +164,7 @@ async function exportPosts(format: ExportFormat, msgEl: HTMLElement | null, life
   setMsg(msgEl, `导出成功：${posts.length} 篇文章已打包为 ZIP（按语言分目录，每篇独立文件）`);
 }
 
+/** 绑定导出按钮：同一时间只允许一个导出任务，离开页面时中止进行中的请求 */
 export function initExportHandlers() {
   const csvButton = document.querySelector<HTMLButtonElement>("#export-csv-btn");
   const markdownButton = document.querySelector<HTMLButtonElement>("#export-markdown-btn");

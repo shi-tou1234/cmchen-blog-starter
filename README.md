@@ -18,23 +18,46 @@
 - **文章置顶**：支持重要文章置顶展示
 
 ### 界面与交互
-- **响应式设计**：完美适配桌面端、平板和移动端
-- **暗黑 / 明亮模式**：跟随系统并可手动切换
-- **字体大小控制**：读者可自定义正文字体大小
-- **文章列表**：「浅色漫染」单列卡片，桌面按文章顺序交替展示左文右图、左图右文，手机保持上图下文；封面使用独立图片区域减少裁切，仅在图文交界处保留短渐变；以线稿图标、子分类标签和日期信息补充文字层次，无封面或图片加载失败时收拢为纯文字卡片
+- **响应式设计**：适配桌面端、平板和移动端
+- **主题系统**：明亮（暖纸色）/ 暗黑（暖深色）/ 跟随系统三种模式，切换时以按钮为圆心的圆形揭示过渡，尊重 `prefers-reduced-motion`
+- **字号调节**：正文字号 80%–150% 滑杆调节，偏好写入 localStorage
+- **文章列表**：单列卡片，封面与文字共享连续画面，桌面端偶数张镜像、图文左右交替，手机端保持上图下文；封面按 610 / 768 / 1200 三档候选图输出，首屏两张直接绘制并提高抓取优先级，其余懒加载、错峰入场；无封面或图片加载失败时收拢为纯文字卡片
 - **移动归档**：标题正常换行、两行摘要直接显示，点击文章进入阅读；桌面保留悬停展开摘要，大屏触摸设备同样常显摘要
-- **AOS 滚动动画** 与 **粒子动画背景**（tsparticles）
-- **页面过渡动画**：基于 Astro View Transitions
+- **阅读进度与目录**：页面顶部全局进度条、浮动按钮进度环、文章目录（滚动高亮）
+- **沉浸阅读**：文章页双击正文进入全屏阅读模式
+- **全文搜索**：基于 Pagefind 的本地搜索，带搜索历史与 `/`、`Ctrl/Cmd+K` 快捷键，无结果时引导浏览全部归档
+- **动效**：Astro View Transitions 页面过渡、基于 IntersectionObserver 的卡片入场动画，弹层退场与按压手感统一，不做常驻背景动画
 
 ### 高级功能
 - **数学公式渲染**：完整支持 LaTeX（KaTeX）与 Typst 公式
 - **自定义 Markdown 组件**：音乐卡片、GitHub 卡片、引用块、推导过程浮层、提示框（Note / Tip / Important / Caution / Warning）
+- **自定义行内与块语法**：下划线、剧透模糊、彩虹文字、拼音注音、脚注、引用卡片
 - **代码高亮**：Shiki 语法高亮
 - **分享按钮**：文章页一键复制链接，便于分享
 - **社交分享卡片**：完整的 Open Graph / Twitter Card 支持，分享到社交平台时展示标题、描述与封面预览图
-- **评论加载状态**：Giscus 评论加载中显示提示，加载失败时提供重试按钮
-- **搜索空状态引导**：无结果时给出"换个关键词试试"提示与「浏览全部归档」入口
+- **评论加载状态**：Giscus 评论加载中显示提示，加载失败时提供「重新加载」按钮
+- **搜索空状态引导**：无结果时给出「换个关键词试试」提示与「浏览全部归档」入口
+- **相关阅读**：文末（评论前）列出最多 4 篇同分类文章
 - **多语言**：内置 i18n 框架（当前以中文为主）
+
+### 自定义 Markdown 语法
+
+在标准 Markdown 与 GFM 之上，支持以下自定义语法（样式可嵌套，如 `!!==模糊彩虹==!!`）：
+
+| 语法 | 效果 |
+| --- | --- |
+| `++文本++` | 下划线 |
+| `!!文本!!` | 模糊/剧透遮蔽，悬停或点击后清晰 |
+| `==文本==` | 彩虹文字 |
+| `{汉字}(hàn\|zì)` | 拼音注音（ruby），支持逐字 `\|` 分隔 |
+| `[^1]` | 脚注，文末自动生成编号列表并支持跳回 |
+| `:::quote` | 引用卡片，`<right>—— 出处</right>` 右对齐落款 |
+| `:::note` / `:::tip` / `:::important` / `:::warning` / `:::caution` | 提示框，支持自定义标题 |
+| `:::derivation` | 推导容器（hover 浮层展示） |
+| `::music{id="歌曲ID"}` | 音乐卡片 |
+| `::github{repo="用户名/仓库名"}` | GitHub 仓库卡片 |
+| `$...$` / `$$...$$` | KaTeX 数学公式 |
+| ` ```typst ` 代码块 | Typst 公式/图形渲染（typst.ts） |
 
 ### 管理后台
 - **GitHub 集成**：通过 GitHub API 在线管理文章
@@ -51,7 +74,7 @@
 
 - [Astro](https://astro.build) + Tailwind CSS + TypeScript
 - KaTeX / Typst 数学渲染、Shiki 代码高亮、Pagefind 搜索
-- ECharts 地图、tsparticles 粒子动画、Giscus 评论
+- ECharts 地图、Giscus 评论
 - pnpm 包管理器
 
 ## 快速开始
@@ -60,14 +83,32 @@
 # 1. 安装依赖
 pnpm install
 
-# 2. 本地开发
+# 2. 本地开发（http://localhost:4321）
 pnpm dev
 
-# 3. 构建生产版本（含 Pagefind 索引）
+# 3. 新建文章（生成 src/content/blog/<目录名>/zh-cn.md）
+pnpm newpost <目录名>
+
+# 4. 构建生产版本（含 Pagefind 索引）
 pnpm build
 
-# 4. 本地预览构建产物
+# 5. 本地预览构建产物
 pnpm preview
+
+# 其他：pnpm check（类型检查）、pnpm lint（ESLint）、pnpm format（Prettier）
+```
+
+## 目录结构（节选）
+
+```text
+src/
+├── components/       # 组件（header/ 头部、control/ 交互控件、admin/ 后台、misc/ 杂项）
+├── content/blog/     # 文章（Content Collections，每篇一个目录 + 语言 md）
+├── layouts/          # 布局（Layout / MainPageLayout）
+├── pages/            # 路由（首页、文章、归档、关于、工具栏、admin、404）
+├── plugins/          # remark/rehype 插件（自定义样式、卡片、Typst 等）
+├── styles/           # 全局样式与主题变量（variables.css / markdown.css 等）
+└── utils/            # 工具函数（含后台 admin/ 逻辑）
 ```
 
 ## 填充你的内容
@@ -76,7 +117,7 @@ pnpm preview
 
 | 内容 | 位置 | 说明 |
 | --- | --- | --- |
-| **博客文章** | `src/content/blog/<slug>/zh-cn.md` | 每篇文章一个目录，正文为 Markdown。也可通过后台在线创建 |
+| **博客文章** | `src/content/blog/<slug>/zh-cn.md` | 每篇文章一个目录，正文为 Markdown。可用 `pnpm newpost <目录名>` 生成，也可通过后台在线创建 |
 | **关于页 · 自我介绍** | `src/content/spec/about/zh-cn.md` | 关于页顶部的介绍文案 |
 | **关于页 · 个人资料** | `src/data/about-profile.ts` | MBTI、专业、最近在做、最近读书等 |
 | **关于页 · 个性化内容** | `src/data/about-personal.ts` | 个人简介、站点时间轴、音乐列表、旅行城市标记 |
@@ -85,16 +126,21 @@ pnpm preview
 | **音乐文件** | `public/music/` | 音乐播放器的音频文件，配合 `about-personal.ts` 的 `musicTracks` 使用 |
 | **站点信息** | `src/data/site-info.ts`、`src/data/home-cover.ts` | 站点标题、标语、创建时间（已运行天数起点）、首页打字机签名（留空则显示副标题） |
 
+> **文章封面**：`pnpm dev` / `pnpm build` 会自动执行 `script/ensure-post-covers.mjs`，为没有封面的文章按内容 ID 生成唯一文件名 `public/covers/<hash>.webp`。新文章优先从 `script/cover-spares/` 的预留池取图，用完再回退 Pexels CDN 下载并做质量筛选；已有封面不会改变，删除文章时会清理孤儿图片与记录。
+
 ## 站点配置
 
 站点级配置集中在 [`src/config.ts`](src/config.ts)：
 
 ```ts
+import siteInfo from "./data/site-info"
+
 export const siteConfig: SiteConfig = {
-    title: "我的博客",
+    title: siteInfo.title, // 来自 src/data/site-info.ts
     subTitle: "记录生活与学习",
     favicon: "/favicon/favicon.ico",
     pageSize: 6, // 每页文章数
+    blogNavi: { enable: true }, // 文章页底部是否显示博客导航
 }
 
 export const profileConfig: ProfileConfig = {
@@ -105,10 +151,17 @@ export const profileConfig: ProfileConfig = {
     startYear: 2026,
 }
 
+export const licenseConfig: LicenseConfig = {
+    enable: true,
+    name: "CC BY-NC-SA 4.0",
+    url: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+}
+
 export const externalUrlsConfig: ExternalUrlsConfig = {
     githubApi: "https://api.github.com",
     githubRepo: "shi-tou1234/cmchen-blog-starter", // 你的 GitHub 仓库（owner/repo），用于后台管理与提交热力图
     giscusRepoId: "", // Giscus 评论的 repo-id（启用评论时填写）
+    giscusCategoryId: "", // Giscus 评论分类 id
     geoDataVBase: "https://geo.datav.aliyun.com/areas_v3/bound", // 地图边界数据源
     geoDataVBaseLegacy: "https://geo.datav.aliyun.com/areas/bound",
 }
@@ -177,7 +230,7 @@ export default defineConfig({
 ### 常见问题
 - **保存失败 / 提示请填写 Token**：先在「GitHub」页配置 Token。
 - **修改后前台没变化**：保存只是写入仓库源码，需要触发部署（推送到 main 触发 GitHub Actions）重新构建后才生效。
-- **后台加载不出来内容或者无法保存**：如果你是使用watt tookit加速打开github的话，关闭加速就可以了。
+- **后台加载不出来内容或者无法保存**：如果使用 Watt Toolkit 加速访问 GitHub，关闭加速后重试。
 
 ## 与正式博客保持同步
 
@@ -214,8 +267,8 @@ pnpm drift -- --json     # 机器可读，便于接脚本
 
 ```bash
 # 打 tag 并推送 → 自动触发构建并发布 Release
-git tag v1.0
-git push origin v1.0
+git tag v1.3
+git push origin v1.3
 ```
 
 Release 包含的产物：
@@ -291,7 +344,7 @@ pnpm run dist:electron
 
 - 桌面壳基于 [Electron](https://www.electronjs.org/)，启动时先用内置 `serve-handler` 在 127.0.0.1 随机端口托管离线快照，同时探测线上站点
 - 线上地址可用环境变量 `DESKTOP_ONLINE_URL` 覆盖（如换自定义域名）
-- 采用精简打包策略：staging 目录仅包含 `electron/main.js` + `dist/` + `serve-handler` 运行时依赖（约 12 个包），exe 体积约 **110MB**
+- 采用精简打包策略：staging 目录仅包含 `electron/main.js` + `dist/` + `serve-handler` 运行时依赖（约 12 个包），exe 体积约 **110MB 起**（随站点内容体积变化）
 - 搜索（Pagefind）需要 http 源加载，两种模式均已处理
 - 只有想让「离线快照」更新时才需要重新打包；在线模式下内容始终最新
 - 应用图标在 `electron/icon.png`（≥256 的正方形 PNG），换成自己的图重新打包即可生效

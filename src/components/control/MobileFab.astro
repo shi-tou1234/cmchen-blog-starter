@@ -71,6 +71,10 @@ import { getTocHeadings, scrollToTocHeading, activeTocId } from "../../utils/pos
 
 import { onPageLifecycle, pageSignal } from '../../utils/page-lifecycle';
 
+/**
+ * 移动端浮动快捷按钮：展开/收起快捷操作，按页面元素决定「目录 / 返回 / 评论」是否显示，
+ * 目录面板复用 post-toc.ts 的标题数据与滚动定位，换页时统一清理监听。
+ */
 function initMobileFab() {
   const fab = document.getElementById('mobile-fab');
   const trigger = document.getElementById('mobile-fab-trigger');

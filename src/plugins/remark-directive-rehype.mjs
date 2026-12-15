@@ -1,3 +1,7 @@
+/**
+ * 把 remark-directive 解析出的容器/叶子/文本指令（:::note、::music 等）挂上 hName/hProperties，
+ * 交给 rehypeComponents 按组件名替换为对应卡片/提示框组件；带 directive label 的节点额外打标记。
+ */
 import { h } from "hastscript";
 import { visit } from "unist-util-visit";
 

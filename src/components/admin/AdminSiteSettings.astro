@@ -70,6 +70,7 @@ const subTabs = [
 
 <script>
   (function () {
+    /** 后台「站点设置」子标签切换：切换对应子面板的显隐并同步 aria-selected */
     const container = document.querySelector('.admin-site-settings');
     if (!container) return;
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('[data-subtab]'));

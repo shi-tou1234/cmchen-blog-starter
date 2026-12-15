@@ -1,3 +1,8 @@
+/**
+ * 后台公共常量：
+ * - localStorage 键名（会话、GitHub Token/分支/API 端点、预览草稿、限速记录、信任端点等）
+ * - 仓库路径常量（站点设置/关于页数据对应的源码文件位置），后台通过这些路径经 GitHub API 读写
+ */
 import { externalUrlsConfig } from '@/config'
 
 export const SESSION_KEY = "cmchen_admin_ok";

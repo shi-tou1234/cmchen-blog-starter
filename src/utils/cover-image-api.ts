@@ -1,3 +1,9 @@
+/**
+ * 文章封面解析（构建期运行）：
+ * 优先级：frontmatter 指定的封面 → 随站点发布的本地专属封面（public/covers/<hash>.webp）
+ *        → 图文 API 按标题/分类搜索（带磁盘缓存）→ Picsum 随机图 → 空封面。
+ * 同一次构建内对相同请求做 Promise 去重，列表页和详情页共用结果。
+ */
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CollectionEntry } from 'astro:content'
@@ -35,6 +41,7 @@ const cacheFiles = new Map<string, CacheData>()
 const pendingCovers = new Map<string, Promise<ResolvedCover>>()
 let warnedMissingKey = false
 
+/** 读取 API 搜图缓存（node_modules/.cache 下的 JSON）；路径越界或损坏时返回空对象 */
 function readCache(config: CoverImageConfig): CacheData {
   if (!config.cacheEnabled) return {}
   try {
@@ -64,6 +71,7 @@ function readCache(config: CoverImageConfig): CacheData {
   return {}
 }
 
+/** 把 API 搜图缓存写回磁盘（同样校验路径必须在项目根目录内） */
 function writeCache(config: CoverImageConfig, data: CacheData): void {
   if (!config.cacheEnabled) return
   try {
@@ -245,6 +253,7 @@ async function searchPicsum(
   }
 }
 
+/** 按 provider 分发到对应图源搜索；picsum 只需种子生成 URL，不需要请求目录接口 */
 async function searchCoverImage(
   postId: string,
   query: string,
@@ -271,6 +280,10 @@ export interface ResolvedCover {
   source: 'user' | 'api' | 'fallback' | 'none'
 }
 
+/**
+ * 解析一篇文章的封面。
+ * source 标记封面来源：user=作者指定；fallback=本地专属图/兜底池；api=图源 API；none=无封面（列表会显示纯文字卡片）。
+ */
 export async function resolveCoverImage(
   entry: CollectionEntry<'blog'>,
   categories: string[],
@@ -340,6 +353,7 @@ export async function resolveCoverImage(
   return request
 }
 
+/** 走缓存的 API 搜图；缓存未命中则请求图源并回写，失败后按 fallbackImages 取兜底图或返回空 */
 async function resolveApiCover(postId: string, query: string): Promise<ResolvedCover> {
   const cache = readCache(coverImageConfig)
   const cacheKey = JSON.stringify([coverImageConfig.provider, postId, query])

@@ -1,3 +1,8 @@
+/**
+ * cache-picsum-covers.mjs 的单元测试：
+ * 覆盖同图去重与热缓存复用、源站不可达时只探测一次并保留原地址、拒绝 HTML 假图片、
+ * 以及 og:image 社交预览图保留绝对地址等行为。
+ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";

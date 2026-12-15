@@ -200,6 +200,10 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
 </MainPageLayout>
 
 <script>
+    /**
+     * 文章详情页交互：分享链接复制、封面加载失败时隐藏、返回上一页、点击评论按钮滚动并触发加载，
+     * 以及双击正文进入/退出沉浸阅读全屏模式。
+     */
     import { copyText } from '@utils/copy';
 
     function initPostShareButton() {

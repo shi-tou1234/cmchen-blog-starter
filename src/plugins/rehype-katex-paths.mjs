@@ -1,3 +1,7 @@
+/**
+ * 压缩 KaTeX 输出：把同一页面内重复出现的长 SVG path 提取到隐藏 <svg><defs> 中并用 <use> 引用，
+ * 显著减小公式较多文章的 HTML 体积（仅合并出现 2 次以上、长度 ≥120 且只含 d 属性的路径）。
+ */
 import { createHash } from 'node:crypto';
 import { s } from 'hastscript';
 import { SKIP, visit } from 'unist-util-visit';
