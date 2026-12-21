@@ -106,45 +106,6 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
             clearTimeout(loaderWatchdog);
         }
 
-        let progressTicking = false;
-        let progressBar = null;
-
-        function updateGlobalProgress() {
-            if (!progressBar) {
-                progressBar = document.getElementById('global-progress-bar');
-                if (!progressBar) return;
-            }
-            const isBlogPost = /\/blog\/.+/.test(window.location.pathname);
-            if (!isBlogPost) {
-                progressBar.style.transform = 'scaleX(0)';
-                progressBar.classList.remove('is-visible');
-                progressTicking = false;
-                return;
-            }
-            const scrollTop = window.scrollY || document.documentElement.scrollTop;
-            const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
-            if (docHeight <= 0) {
-              progressBar.style.transform = 'scaleX(0)';
-              progressTicking = false;
-              return;
-            }
-            const percent = Math.min(Math.max(Math.round((scrollTop / docHeight) * 100), 0), 100);
-            // scaleX 不触发布局，和目录百分比、回顶环共用同一份进度计算
-            progressBar.style.transform = `scaleX(${percent / 100})`;
-            progressBar.classList.add('is-visible');
-            progressTicking = false;
-        }
-
-        function onGlobalProgressScroll() {
-            if (!progressTicking) {
-                window.requestAnimationFrame(updateGlobalProgress);
-                progressTicking = true;
-            }
-        }
-
-        window.addEventListener('scroll', onGlobalProgressScroll, { passive: true });
-        updateGlobalProgress();
-
         // 1. 开始准备跳转
         document.addEventListener('astro:before-preparation', (event) => {
             clearLoaderTimers();
@@ -193,23 +154,15 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
             }, NAV_STALL_MS);
         });
 
-        // 2. 页面内容交换完成（DOM 已更新）——导航成功
-        document.addEventListener('astro:after-swap', () => {
+        function finishNavigation() {
             clearLoaderTimers();
             pendingNavTarget = null;
             navStalled = false;
             hideLoadingOverlay();
-            updateGlobalProgress();
-        });
+        }
 
-        // 3. 兜底方案：页面完全加载完成（包括资源）——导航成功
-        document.addEventListener('astro:page-load', () => {
-            clearLoaderTimers();
-            pendingNavTarget = null;
-            navStalled = false;
-            hideLoadingOverlay();
-            updateGlobalProgress();
-        });
+        document.addEventListener('astro:after-swap', finishNavigation);
+        document.addEventListener('astro:page-load', finishNavigation);
 
         // 额外兜底：导航异常、脚本报错后恢复可交互状态
         document.addEventListener('visibilitychange', () => {
@@ -317,23 +270,19 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
 </style>
 
 <script>
+  import '@utils/reveal';
   import { onPageScoped } from '@utils/page-lifecycle';
-  import { initCardReveal } from '@utils/reveal';
+  import { onPageScroll } from '@utils/scroll';
 
-  // 全站统一入场机制（AOS 已移除）：
-  // 1) 正文块程序化挂 data-card-reveal + 递进 delay；
-  // 2) initCardReveal 用 IntersectionObserver 统一驱动（含 prefers-reduced-motion 分支），
-  //    其余 [data-card-reveal] 元素（PostCard、Navi、BlogNavi、LicenseCard 等）由它一并接管。
   onPageScoped(() => {
-    const container = document.querySelector('.markdown-content');
-    if (container) {
-      const elements = container.querySelectorAll<HTMLElement>(':scope > *');
-      elements.forEach((el, i) => {
-        el.setAttribute('data-card-reveal', '');
-        el.style.setProperty('--card-reveal-delay', `${(i % 5) * 50}ms`);
-      });
-    }
-
-    initCardReveal();
+    const bar = document.getElementById('global-progress-bar');
+    if (!bar || !/\/blog\/.+/.test(location.pathname)) return;
+    let last = -1;
+    onPageScroll(({ max, percent }) => {
+      bar.classList.toggle('is-visible', max > 0);
+      if (last === percent) return;
+      last = percent;
+      bar.style.transform = `scaleX(${percent / 100})`;
+    });
   });
 </script>

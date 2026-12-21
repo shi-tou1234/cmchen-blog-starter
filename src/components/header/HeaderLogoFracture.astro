@@ -1,5 +1,5 @@
 <script>
-/** 头部标题切片碎裂效果：把标题拆成字符基底与碎片两层并驱动碎裂/重组动画，仅在精细指针且未开启减弱动效时启用 */
+/** 为页头标题生成切片碎裂与重组动画，仅在精细指针且未开启减弱动效时启用。 */
 function initHeaderLogoFracture() {
   const previousCleanup = (window as any).__headerLogoFractureCleanup;
   if (previousCleanup) {
@@ -49,6 +49,7 @@ function initHeaderLogoFracture() {
   let target = 0;
   let pointerX = 0;
   let pointerY = 0;
+  let pointerMoved = false;
 
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -58,7 +59,8 @@ function initHeaderLogoFracture() {
     logo.classList.toggle('is-fracturing', progress > 0.015);
   };
 
-  const sampleTarget = (clientX: number, clientY: number) => {
+  // 同一帧只读取一次标题位置，距离和切片方向共用这份几何信息。
+  const sampleTarget = () => {
     const rect = logo.getBoundingClientRect();
     if (!rect.width || !rect.height) return 0;
 
@@ -66,34 +68,23 @@ function initHeaderLogoFracture() {
     const centerY = rect.top + rect.height / 2;
     const haloX = Math.max(110, rect.width * 1.12);
     const haloY = Math.max(72, rect.height * 1.5);
-    const distanceX = Math.abs(clientX - centerX) / haloX;
-    const distanceY = Math.abs(clientY - centerY) / haloY;
+    const distanceX = Math.abs(pointerX - centerX) / haloX;
+    const distanceY = Math.abs(pointerY - centerY) / haloY;
     const distance = Math.hypot(distanceX, distanceY);
 
-    if (distance >= 1) return 0;
+    if (distance >= 1 && !progress) return 0;
 
-    const proximity = 1 - distance;
-    return proximity * proximity * (3 - 2 * proximity);
-  };
-
-  const updateDirection = () => {
-    const rect = logo.getBoundingClientRect();
-    if (!rect.width || !rect.height) {
-      logo.style.setProperty('--fracture-shift-x', '0');
-      logo.style.setProperty('--fracture-shift-y', '0');
-      return;
-    }
-
-    const centerX = rect.left + rect.width / 2;
-    const centerY = rect.top + rect.height / 2;
     const shiftX = clamp((centerX - pointerX) / Math.max(rect.width, 1), -1, 1) * 0.85;
     const shiftY = clamp((centerY - pointerY) / Math.max(rect.height, 1), -1, 1) * 0.85;
 
     logo.style.setProperty('--fracture-shift-x', shiftX.toFixed(3));
     logo.style.setProperty('--fracture-shift-y', shiftY.toFixed(3));
+    const proximity = Math.max(0, 1 - distance);
+    return proximity * proximity * (3 - 2 * proximity);
   };
 
   const stopAnimation = () => {
+    pointerMoved = false;
     target = 0;
     logo.style.setProperty('--fracture-shift-x', '0');
     logo.style.setProperty('--fracture-shift-y', '0');
@@ -104,20 +95,23 @@ function initHeaderLogoFracture() {
 
   const step = () => {
     animationFrame = 0;
+    if (pointerMoved) {
+      pointerMoved = false;
+      target = sampleTarget();
+    }
 
     const delta = target - progress;
+    if (!delta) return;
     if (Math.abs(delta) < 0.001) {
       setProgress(target);
     } else {
       setProgress(progress + delta * 0.14);
-    }
-
-    if (target > 0.001 || progress > 0.001) {
       animationFrame = window.requestAnimationFrame(step);
     }
   };
 
   const schedule = () => {
+    pointerMoved = true;
     if (!animationFrame) {
       animationFrame = window.requestAnimationFrame(step);
     }
@@ -126,8 +120,6 @@ function initHeaderLogoFracture() {
   const handlePointerMove = (event: PointerEvent) => {
     pointerX = event.clientX;
     pointerY = event.clientY;
-    target = sampleTarget(pointerX, pointerY);
-    updateDirection();
     schedule();
   };
 
@@ -136,7 +128,7 @@ function initHeaderLogoFracture() {
     stopAnimation();
   };
 
-  const handleVisibilityChange = (event: Event) => {
+  const handleVisibilityChange = () => {
     if (document.hidden) {
       stopAnimation();
     }
@@ -144,7 +136,6 @@ function initHeaderLogoFracture() {
 
   const handleResize = () => {
     if (target > 0 || progress > 0) {
-      updateDirection();
       schedule();
     }
   };
@@ -171,10 +162,6 @@ function initHeaderLogoFracture() {
   setProgress(0);
 }
 
-document.addEventListener('DOMContentLoaded', initHeaderLogoFracture);
-document.addEventListener('astro:page-load', initHeaderLogoFracture);
+initHeaderLogoFracture();
 document.addEventListener('astro:after-swap', initHeaderLogoFracture);
-if (document.readyState !== 'loading') {
-  initHeaderLogoFracture();
-}
 </script>

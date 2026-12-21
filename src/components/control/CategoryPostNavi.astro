@@ -1,11 +1,11 @@
 ---
-import type { BlogEntryWithLocaleStatus } from '@/types/content';
-import { getRelativeLocaleUrl } from '@utils/url-utils';
+import type { CollectionEntry } from 'astro:content';
+import { baseUrl } from '@utils/url-utils';
 
 interface Props {
   language: string;
   category: string;
-  posts: BlogEntryWithLocaleStatus[];
+  posts: CollectionEntry<'blog'>[];
   categoryPageUrl: string;
 }
 
@@ -26,7 +26,7 @@ const viewAllText = language === 'zh-cn' ? '查看同类全部' : 'View all';
       {
         posts.map((post) => (
           <li class="post-category-nav-item">
-            <a href={getRelativeLocaleUrl(language, `/blog/${post.id}`)}>{post.data.title}</a>
+            <a href={baseUrl(`/blog/${post.id}/`)}>{post.data.title}</a>
           </li>
         ))
       }

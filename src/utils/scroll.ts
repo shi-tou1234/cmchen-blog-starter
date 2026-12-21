@@ -1,9 +1,43 @@
-/**
- * 计算页面滚动进度百分比（0-100），供顶部进度条、目录进度、回顶按钮环共用。
- */
-export function getScrollProgressPercent(): number {
-  const scrollTop = window.scrollY || document.documentElement.scrollTop;
-  const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
-  if (docHeight <= 0) return 0;
-  return Math.min(100, Math.round((scrollTop / docHeight) * 100));
+type ScrollListener = (_state: { y: number; max: number; ratio: number; percent: number }) => void;
+
+const listeners = new Set<ScrollListener>();
+let frame = 0;
+let height = 0;
+
+// 每帧只读一次滚动位置。正文恢复排版、图片加载或窗口变化后重新测量高度。
+function schedule() {
+  if (!height || frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    const y = window.scrollY;
+    const max = height - window.innerHeight;
+    const ratio = max > 0 ? Math.min(1, Math.max(0, y / max)) : 0;
+    const percent = Math.round(ratio * 100);
+    const state = { y, max, ratio, percent };
+    for (const update of listeners) update(state);
+  });
+}
+
+function measure() {
+  height = document.documentElement.scrollHeight;
+  schedule();
+}
+
+const observer = new ResizeObserver(measure);
+window.addEventListener('scroll', schedule, { passive: true });
+window.addEventListener('resize', measure);
+document.addEventListener('modal:scroll-lock', schedule);
+document.addEventListener('astro:page-load', schedule);
+document.addEventListener('astro:before-swap', () => {
+  listeners.clear();
+  observer.disconnect();
+  cancelAnimationFrame(frame);
+  frame = height = 0;
+});
+
+/** 在当前页订阅滚动状态，换页前自动清理。 */
+export function onPageScroll(update: ScrollListener) {
+  if (!listeners.size) observer.observe(document.body);
+  listeners.add(update);
+  schedule();
 }

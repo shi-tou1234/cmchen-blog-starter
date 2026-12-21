@@ -103,7 +103,7 @@ function renderPostListItem(entry: { path: string; slug: string; lang: string },
 }
 
 function updatePostListItem(path: string, meta: PostListItemMeta) {
-  const container = (document.getElementById("post-select") as HTMLElement | null);
+  const container = document.getElementById("post-select");
   if (!container) return;
   const item = container.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
   if (!item) return;
@@ -120,7 +120,7 @@ function updatePostListItem(path: string, meta: PostListItemMeta) {
 }
 
 function setSelectedPostPath(path: string) {
-  const container = (document.getElementById("post-select") as HTMLElement | null);
+  const container = document.getElementById("post-select");
   if (!container) return;
   container.querySelectorAll<HTMLElement>(".post-list-item").forEach((el) => {
     el.classList.toggle("is-selected", el.dataset.path === path);
@@ -129,7 +129,7 @@ function setSelectedPostPath(path: string) {
 
 /** 当前选中的文章路径（空字符串表示正在新建） */
 function getSelectedPostPath(): string {
-  const container = (document.getElementById("post-select") as HTMLElement | null);
+  const container = document.getElementById("post-select");
   return container?.querySelector<HTMLElement>(".post-list-item.is-selected")?.dataset.path || "";
 }
 
@@ -143,9 +143,14 @@ interface DraftStore {
   backups: Record<string, PostDraft[]>;
 }
 
+function fieldValue(id: string, fallback = "") {
+  const field = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null;
+  return (field?.value || fallback).trim();
+}
+
 function collectPostDraft() {
   const get = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null)?.value || "";
-  const pinnedEl = (document.getElementById("post-pinned") as HTMLInputElement | null) as HTMLInputElement | null;
+  const pinnedEl = document.getElementById("post-pinned") as HTMLInputElement | null;
   const revision = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -193,7 +198,7 @@ function getDraftScope(branch?: string): string {
   // 草稿按分支隔离：同一路径在不同分支可能是两篇完全不同的文章
   const branchKey = ((branch ?? getBranch()) || "main").trim();
   if (selected) return getPostDraftScope(selected, branchKey);
-  const lang = ((document.getElementById("post-lang") as HTMLSelectElement | null)?.value || "zh-cn").trim();
+  const lang = fieldValue("post-lang", "zh-cn");
   return `new:${branchKey}:${lang}`;
 }
 
@@ -301,10 +306,10 @@ function writeDraftStore(store: DraftStore, silent = false): boolean {
   }
 }
 
-/** 把草稿恢复到编辑器表单（标题、slug、语言、日期、描述、封面、分类、正文、置顶） */
-function applyDraft(draft: PostDraft) {
+// 草稿恢复、清空、导入和远端载入使用相同的编辑器字段。版本和恢复点由调用方管理。
+function applyDraft(draft: Partial<PostDraft>, syncCategory = false) {
   const setVal = (id: string, val: string) => {
-    const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
+    const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
     if (el && typeof val === "string") el.value = val;
   };
   setVal("post-title", draft.title || "");
@@ -319,7 +324,14 @@ function applyDraft(draft: PostDraft) {
   setVal("post-content", draft.content || "");
   const pinnedEl = document.getElementById("post-pinned");
   if (pinnedEl instanceof HTMLInputElement) pinnedEl.checked = !!draft.pinned;
-  syncSubcategoryOptions?.();
+  if (syncCategory) {
+    const select = document.getElementById("post-category-select") as HTMLSelectElement | null;
+    if (select) {
+      select.value = draft.category || "";
+      if (!select.value) select.value = "";
+    }
+  }
+  syncSubcategoryOptions();
 }
 
 /** 把编辑器当前内容保存到指定/当前作用域的草稿恢复点 */
@@ -505,7 +517,7 @@ function insertSnippetAtCaret(textarea: HTMLTextAreaElement, insertion: string) 
 
 // 在上传区旁的缩略图容器里展示一张图片预览（本地 objectURL，与预览 iframe 无关）。
 function addUploadThumb(name: string, url: string) {
-  const container = (document.getElementById("post-upload-thumbs") as HTMLElement | null);
+  const container = document.getElementById("post-upload-thumbs");
   if (!container) return;
   const item = document.createElement("div");
   item.className = "post-upload-thumb";
@@ -549,7 +561,7 @@ function updatePostFilesSelectionUI() {
   const input = document.getElementById("post-files") as HTMLInputElement | null;
   const count = input?.files?.length || 0;
   const mdCount = getSelectedMarkdownFiles().length;
-  const countEl = document.getElementById("post-files-count") as HTMLElement | null;
+  const countEl = document.getElementById("post-files-count");
   if (countEl) {
     countEl.textContent = count > 0
       ? `已选择 ${count} 个文件${mdCount > 0 ? `（含 ${mdCount} 个 MD）` : ""}`
@@ -574,7 +586,7 @@ async function readMarkdownFileText(file: File): Promise<string> {
 
 /** 把本地 .md 的 frontmatter 与正文导入编辑器；文件本身不上传，保存文章时才提交 */
 async function importMarkdownFileToEditor() {
-  const msgEl = document.getElementById("post-msg") as HTMLElement | null;
+  const msgEl = document.getElementById("post-msg");
   const mdFiles = getSelectedMarkdownFiles();
   if (mdFiles.length === 0) {
     setMsg(msgEl, "请先通过「选择文件」选中 .md 文件", true);
@@ -598,32 +610,19 @@ async function importMarkdownFileToEditor() {
     savePendingEditorDraft();
     backupDraftForOverwrite(editorTarget.scope);
     editorEpoch += 1;
-    const setVal = (id: string, value: string) => {
-      const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
-      if (el) el.value = value;
-    };
-
-    const fallbackTitle = file.name.replace(MARKDOWN_FILE_EXT_RE, "").trim();
-    const rootCategory = categories[0] || frontmatter.category || "";
-    setVal("post-title", frontmatter.title || fallbackTitle);
-    setVal("post-slug", frontmatter.slugId || "");
-    setVal("post-date", toDateTimeLocalValue(frontmatter.pubDate || "") || getNowDateTimeLocal());
-    setVal("post-desc", frontmatter.description || "");
-    setVal("post-cover", frontmatter.image || "");
-    setVal("post-category", rootCategory);
-    setVal("post-subcategory", categories[1] || "");
-    setVal("post-subcategory2", categories[2] || "");
-    setVal("post-content", (content || "").trim());
-
-    const pinnedEl = document.getElementById("post-pinned") as HTMLInputElement | null;
-    if (pinnedEl) pinnedEl.checked = String(frontmatter.pinned || "").toLowerCase() === "true";
-
-    const categorySelect = document.getElementById("post-category-select") as HTMLSelectElement | null;
-    if (categorySelect instanceof HTMLSelectElement) {
-      categorySelect.value = rootCategory;
-      if (categorySelect.value !== rootCategory) categorySelect.value = "";
-    }
-    syncSubcategoryOptions();
+    applyDraft({
+      title: frontmatter.title || file.name.replace(MARKDOWN_FILE_EXT_RE, "").trim(),
+      slug: frontmatter.slugId,
+      lang: (document.getElementById("post-lang") as HTMLSelectElement | null)?.value,
+      date: toDateTimeLocalValue(frontmatter.pubDate) || getNowDateTimeLocal(),
+      desc: frontmatter.description,
+      cover: frontmatter.image,
+      category: categories[0] || frontmatter.category,
+      subcategory: categories[1],
+      subcategory2: categories[2],
+      content: content.trim(),
+      pinned: frontmatter.pinned?.toLowerCase() === "true",
+    }, true);
 
     pushContentToPreview();
     autoSaveDebounced();
@@ -667,67 +666,26 @@ function findChildrenForCategory(category: string): string[] {
   return matchedKey ? categoryOptionMeta.subcategoriesByRoot[matchedKey] : [];
 }
 
-function renderSubcategoryOptions(parentCategory: string) {
-  const subcategoryDatalist = (document.getElementById("post-subcategory-options") as HTMLInputElement | null);
-  if (!(subcategoryDatalist instanceof HTMLDataListElement)) return;
-  const subcategories = normalizeCategoryOptionList(findChildrenForCategory(parentCategory));
-  subcategoryDatalist.innerHTML = "";
-  subcategories.forEach((category) => {
-    const option = document.createElement("option");
-    option.value = category;
-    subcategoryDatalist.appendChild(option);
-  });
-}
-
-function renderSubsubcategoryOptions(parentCategory: string) {
-  const subsubcategoryDatalist = (document.getElementById("post-subcategory2-options") as HTMLInputElement | null);
-  if (!(subsubcategoryDatalist instanceof HTMLDataListElement)) return;
-  const subcategories = normalizeCategoryOptionList(findChildrenForCategory(parentCategory));
-  subsubcategoryDatalist.innerHTML = "";
-  subcategories.forEach((category) => {
-    const option = document.createElement("option");
-    option.value = category;
-    subsubcategoryDatalist.appendChild(option);
-  });
+function fillCategoryOptions(id: string, categories: string[]) {
+  document.getElementById(id)?.replaceChildren(...categories.map(name => new Option("", name)));
 }
 
 function syncSubcategoryOptions() {
-  const rootCategory = (((document.getElementById("post-category") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-  const middleCategory = (((document.getElementById("post-subcategory") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-  renderSubcategoryOptions(rootCategory);
-  renderSubsubcategoryOptions(middleCategory);
+  for (const [parent, child] of [["category", "subcategory"], ["subcategory", "subcategory2"]]) {
+    const input = document.getElementById("post-" + parent) as HTMLInputElement | null;
+    const children = findChildrenForCategory(input?.value.trim() || "");
+    fillCategoryOptions("post-" + child + "-options", normalizeCategoryOptionList(children));
+  }
 }
 
-function renderCategoryOptions(meta: { topLevelCategories: string[]; subcategoriesByRoot: Record<string, string[]> }) {
-  const categoryDatalist = (document.getElementById("post-category-options") as HTMLInputElement | null);
-  const categorySelect = (document.getElementById("post-category-select") as HTMLSelectElement | null);
-  const nextMeta = meta || { topLevelCategories: [], subcategoriesByRoot: {} };
-  setCategoryOptionMeta(nextMeta);
-  const unique = normalizeCategoryOptionList(nextMeta.topLevelCategories);
-
-  if (categoryDatalist instanceof HTMLDataListElement) {
-    categoryDatalist.innerHTML = "";
-    unique.forEach((category) => {
-      const option = document.createElement("option");
-      option.value = category;
-      categoryDatalist.appendChild(option);
-    });
-  }
-
-  if (categorySelect instanceof HTMLSelectElement) {
-    categorySelect.innerHTML = "";
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = "手动输入新大分类";
-    categorySelect.appendChild(placeholder);
-    unique.forEach((category) => {
-      const option = document.createElement("option");
-      option.value = category;
-      option.textContent = category;
-      categorySelect.appendChild(option);
-    });
-  }
-
+function renderCategoryOptions(meta: typeof categoryOptionMeta) {
+  setCategoryOptionMeta(meta);
+  const names = normalizeCategoryOptionList(meta.topLevelCategories);
+  fillCategoryOptions("post-category-options", names);
+  document.getElementById("post-category-select")?.replaceChildren(
+    new Option("手动输入新大分类", ""),
+    ...names.map(name => new Option(name, name)),
+  );
   syncSubcategoryOptions();
 }
 
@@ -829,32 +787,7 @@ async function loadCategoryOptions(
 }
 
 function clearPostEditor() {
-  const titleInput = (document.getElementById("post-title") as HTMLInputElement | null);
-  const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
-  const langInput = (document.getElementById("post-lang") as HTMLSelectElement | null);
-  const dateInput = (document.getElementById("post-date") as HTMLInputElement | null);
-  const descInput = (document.getElementById("post-desc") as HTMLInputElement | null);
-  const coverInput = (document.getElementById("post-cover") as HTMLInputElement | null);
-  const categoryInput = (document.getElementById("post-category") as HTMLInputElement | null);
-  const subcategoryInput = (document.getElementById("post-subcategory") as HTMLInputElement | null);
-  const subcategory2Input = (document.getElementById("post-subcategory2") as HTMLInputElement | null);
-  const contentInput = (document.getElementById("post-content") as HTMLTextAreaElement | null);
-  const categorySelect = (document.getElementById("post-category-select") as HTMLSelectElement | null);
-
-  if (titleInput) titleInput.value = "";
-  if (slugInput) slugInput.value = "";
-  if (langInput) langInput.value = "zh-cn";
-  if (dateInput) dateInput.value = getNowDateTimeLocal();
-  if (descInput) descInput.value = "";
-  if (coverInput) coverInput.value = "";
-  if (categoryInput) categoryInput.value = "";
-  if (subcategoryInput) subcategoryInput.value = "";
-  if (subcategory2Input) subcategory2Input.value = "";
-  if (categorySelect instanceof HTMLSelectElement) categorySelect.value = "";
-  if (contentInput) contentInput.value = "";
-  const pinnedCheckbox = (document.getElementById("post-pinned") as HTMLInputElement | null);
-  if (pinnedCheckbox instanceof HTMLInputElement) pinnedCheckbox.checked = false;
-  syncSubcategoryOptions();
+  applyDraft({ date: getNowDateTimeLocal() }, true);
 }
 
 function getSelectedPostSlug() {
@@ -892,7 +825,7 @@ function editorTargetSnapshot() {
 
 function ensurePostSlug(options: { allowSelected?: boolean } = {}) {
   const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
-  const title = (((document.getElementById("post-title") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+  const title = fieldValue("post-title");
   const titleSlug = normalizeSlug(title);
   const currentSlug = normalizeSlug(slugInput?.value || "");
   if (currentSlug && !(isTimestampFallbackSlug(currentSlug) && titleSlug)) {
@@ -916,8 +849,8 @@ function ensurePostSlug(options: { allowSelected?: boolean } = {}) {
 
 /** 后台文章列表的加载入口：拉取全部 Markdown 条目、渲染列表与分类选项，并用请求序号丢弃过期响应 */
 export async function loadPostList() {
-  const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
-  const selectEl = (document.getElementById("post-select") as HTMLElement | null);
+  const msgEl = document.getElementById("post-msg");
+  const selectEl = document.getElementById("post-select");
   const token = getToken();
   const branch = getBranch();
   const request = ++postListId;
@@ -987,11 +920,10 @@ export async function loadPostList() {
 
 /** 把选中文章的远端内容载入编辑器（保留其 SHA 作为保存基准）；载入前先落盘当前编辑内容，载入期间切走则放弃本次结果 */
 async function loadSelectedPostToEditor() {
-  const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
+  const msgEl = document.getElementById("post-msg");
   const selectedPath = getSelectedPostPath();
   const token = getToken();
   const branch = getBranch();
-  const categorySelect = (document.getElementById("post-category-select") as HTMLSelectElement | null);
 
   if (!token) throw new Error("请先填写 GitHub Token");
   if (!selectedPath) throw new Error("请先选择文章");
@@ -1014,43 +946,17 @@ async function loadSelectedPostToEditor() {
   const slug = slugMatched?.[1] || "";
   const lang = slugMatched?.[2] || "zh-cn";
 
-  const titleInput = (document.getElementById("post-title") as HTMLInputElement | null);
-  const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
-  const langInput = (document.getElementById("post-lang") as HTMLSelectElement | null);
-  const dateInput = (document.getElementById("post-date") as HTMLInputElement | null);
-  const descInput = (document.getElementById("post-desc") as HTMLInputElement | null);
-  const coverInput = (document.getElementById("post-cover") as HTMLInputElement | null);
-  const categoryInput = (document.getElementById("post-category") as HTMLInputElement | null);
-  const subcategoryInput = (document.getElementById("post-subcategory") as HTMLInputElement | null);
-  const subcategory2Input = (document.getElementById("post-subcategory2") as HTMLInputElement | null);
-  const contentInput = (document.getElementById("post-content") as HTMLTextAreaElement | null);
-
-  if (titleInput) titleInput.value = frontmatter.title || "";
-  if (slugInput) slugInput.value = slug;
-  if (langInput) langInput.value = lang;
-  if (dateInput) dateInput.value = toDateTimeLocalValue(frontmatter.pubDate || "") || getNowDateTimeLocal();
-  if (descInput) descInput.value = frontmatter.description || "";
-  if (coverInput) coverInput.value = frontmatter.image || "";
-  if (categoryInput) {
-    const parsedCategories = extractCategoriesFromMarkdown(rawMarkdown);
-    const currentCategory = parsedCategories[0] || "";
-    const subCategory = parsedCategories[1] || "";
-    const subCategory2 = parsedCategories[2] || "";
-    categoryInput.value = currentCategory;
-    if (subcategoryInput) subcategoryInput.value = subCategory;
-    if (subcategory2Input) subcategory2Input.value = subCategory2;
-    if (categorySelect instanceof HTMLSelectElement) {
-      categorySelect.value = currentCategory;
-      if (categorySelect.value !== currentCategory) categorySelect.value = "";
-    }
-    syncSubcategoryOptions();
-  }
-  if (contentInput) contentInput.value = (content || "").trim();
-
-  const pinnedCheckbox = (document.getElementById("post-pinned") as HTMLInputElement | null);
-  if (pinnedCheckbox instanceof HTMLInputElement) {
-    pinnedCheckbox.checked = (frontmatter.pinned as any) === "true" || (frontmatter.pinned as any) === true;
-  }
+  const [category, subcategory, subcategory2] = extractCategoriesFromMarkdown(rawMarkdown);
+  applyDraft({
+    title: frontmatter.title,
+    slug, lang,
+    date: toDateTimeLocalValue(frontmatter.pubDate) || getNowDateTimeLocal(),
+    desc: frontmatter.description,
+    cover: frontmatter.image,
+    category, subcategory, subcategory2,
+    content: content.trim(),
+    pinned: frontmatter.pinned === "true",
+  }, true);
 
   // 切到该文章自己的恢复点：用本次载入时的路径和分支，不能再读当前选中项
   const scope = getPostDraftScope(selectedPath, branch);
@@ -1083,7 +989,7 @@ function insertAtCursor(textarea: HTMLTextAreaElement | null, beforeText: string
 
 /** 按工具栏按钮类型向正文插入对应 Markdown/指令片段（粗体、下划线、模糊、彩虹、拼音、脚注、提示框、音乐/GitHub 卡片等） */
 function insertMarkdownSnippet(type: string) {
-  const textarea = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
+  const textarea = document.getElementById("post-content") as HTMLTextAreaElement | null;
   if (!textarea || !type) return;
 
   const snippets: Record<string, () => void> = {
@@ -1139,7 +1045,7 @@ function insertMarkdownSnippet(type: string) {
 /** 绑定文章管理区域全部事件：新建/载入/保存/删除、分类联动、上传、片段插入、草稿恢复、分支切换与快捷键 */
 export function initPostHandlers() {
   const categorySelect = (document.getElementById("post-category-select") as HTMLSelectElement | null);
-  const postSelectEl = (document.getElementById("post-select") as HTMLElement | null);
+  const postSelectEl = document.getElementById("post-select");
 
   initPostDateDefault();
   updatePostFilesSelectionUI();
@@ -1148,7 +1054,7 @@ export function initPostHandlers() {
   const newDraftScope = getDraftScope();
   const restored = loadPostDraftLocally(newDraftScope);
   if (restored) {
-    setMsg((document.getElementById("post-msg") as HTMLElement | null), "已恢复上次未保存的新建草稿");
+    setMsg(document.getElementById("post-msg"), "已恢复上次未保存的新建草稿");
     setTimeout(pushContentToPreview, 100);
   } else {
     // 空白编辑器必须落在当前分支「新建」作用域，不能沿用上一篇文章的恢复点
@@ -1177,7 +1083,7 @@ export function initPostHandlers() {
     editorEpoch += 1;
     activePostVersion = null;
     postSelectEl?.replaceChildren();
-    const lang = ((document.getElementById("post-lang") as HTMLSelectElement | null)?.value || "zh-cn").trim();
+    const lang = fieldValue("post-lang", "zh-cn");
     setSelectedPostPath("");
     clearPostEditor();
     const langInput = (document.getElementById("post-lang") as HTMLSelectElement | null);
@@ -1187,7 +1093,7 @@ export function initPostHandlers() {
     setActiveDraftScope(scope);
     const branch = getBranch().trim() || "main";
     setMsg(
-      document.getElementById("post-msg") as HTMLElement | null,
+      document.getElementById("post-msg"),
       restored
         ? `已切换到分支 ${branch}，并恢复该分支的新建草稿`
         : `已切换到分支 ${branch}，编辑器已重置`,
@@ -1209,14 +1115,14 @@ export function initPostHandlers() {
   document.getElementById("restore-draft-backup-btn")?.addEventListener("click", () => {
     const ok = restoreDraftBackup();
     setMsg(
-      document.getElementById("post-msg") as HTMLElement | null,
+      document.getElementById("post-msg"),
       ok ? "已恢复覆盖前的草稿" : "当前没有可恢复的草稿",
       !ok,
     );
   });
 
   (document.getElementById("about-music-files") as HTMLInputElement | null)?.addEventListener("change", () => {
-    const files = ((document.getElementById("about-music-files") as HTMLInputElement | null) as HTMLInputElement | null)?.files;
+    const files = (document.getElementById("about-music-files") as HTMLInputElement | null)?.files;
     const countEl = (document.getElementById("about-music-files-count") as HTMLInputElement | null);
     if (!countEl) return;
     const count = files?.length || 0;
@@ -1229,13 +1135,13 @@ export function initPostHandlers() {
     const button = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     autoSaveDebounced.flush();
     runExclusive(button, () => importMarkdownFileToEditor()).catch((error) => {
-      setMsg(document.getElementById("post-msg") as HTMLElement | null, `导入失败：${String(error)}`, true);
+      setMsg(document.getElementById("post-msg"), `导入失败：${String(error)}`, true);
     });
   });
 
   (document.getElementById("post-cover-file") as HTMLInputElement | null)?.addEventListener("change", () => {
-    const files = ((document.getElementById("post-cover-file") as HTMLInputElement | null) as HTMLInputElement | null)?.files;
-    const nameEl = (document.getElementById("post-cover-filename") as HTMLElement | null);
+    const files = (document.getElementById("post-cover-file") as HTMLInputElement | null)?.files;
+    const nameEl = document.getElementById("post-cover-filename");
     if (!nameEl) return;
     const name = files?.[0]?.name || "";
     nameEl.textContent = name || "未选择";
@@ -1252,7 +1158,7 @@ export function initPostHandlers() {
 
   (document.getElementById("post-category") as HTMLInputElement | null)?.addEventListener("input", () => {
     if (!(categorySelect instanceof HTMLSelectElement)) return;
-    const value = (((document.getElementById("post-category") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+    const value = fieldValue("post-category");
     categorySelect.value = value;
     if (categorySelect.value !== value) categorySelect.value = "";
     syncSubcategoryOptions();
@@ -1263,7 +1169,7 @@ export function initPostHandlers() {
   });
 
   (document.getElementById("load-selected-post-btn") as HTMLInputElement | null)?.addEventListener("click", async () => {
-    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
+    const msgEl = document.getElementById("post-msg");
     try {
       await loadSelectedPostToEditor();
     } catch (error) {
@@ -1285,7 +1191,7 @@ export function initPostHandlers() {
     const restored = loadPostDraftLocally(scope);
     setActiveDraftScope(scope);
     setMsg(
-      document.getElementById("post-msg") as HTMLElement | null,
+      document.getElementById("post-msg"),
       restored ? "已切换到新建文章模式，并恢复该语言的新建草稿" : "已切换到新建文章模式",
     );
     pushContentToPreview();
@@ -1298,7 +1204,7 @@ export function initPostHandlers() {
       const previewUrl = getPreviewPageUrl(previewSessionId);
       window.open(previewUrl, "_blank", "noopener,noreferrer");
       setMsg(
-        document.getElementById("post-msg") as HTMLElement | null,
+        document.getElementById("post-msg"),
         "预览页回填后请切回当前后台标签页确认；若未打开，请允许弹窗后重试",
       );
     } catch (error) {
@@ -1348,7 +1254,7 @@ export function initPostHandlers() {
     if (!path) return;
     setSelectedPostPath(path);
     loadSelectedPostToEditor().catch((error) => {
-      setMsg((document.getElementById("post-msg") as HTMLElement | null), String(error), true);
+      setMsg(document.getElementById("post-msg"), String(error), true);
     });
   });
 
@@ -1361,7 +1267,7 @@ export function initPostHandlers() {
     if (!path) return;
     setSelectedPostPath(path);
     loadSelectedPostToEditor().catch((error) => {
-      setMsg((document.getElementById("post-msg") as HTMLElement | null), String(error), true);
+      setMsg(document.getElementById("post-msg"), String(error), true);
     });
   });
 
@@ -1405,7 +1311,7 @@ export function initPostHandlers() {
   (document.getElementById("post-pinned") as HTMLInputElement | null)?.addEventListener("change", autoSaveDebounced);
 
     // iframe 加载完成后推送初始内容
-  const previewIframe = (document.getElementById("post-preview-iframe") as HTMLIFrameElement | null) as HTMLIFrameElement | null;
+  const previewIframe = document.getElementById("post-preview-iframe") as HTMLIFrameElement | null;
   if (previewIframe) {
     previewIframe.addEventListener("load", () => {
       // iframe 每次加载（含 reload）都推送当前内容
@@ -1423,7 +1329,7 @@ export function initPostHandlers() {
   });
 
   (document.getElementById("insert-iframe-btn") as HTMLInputElement | null)?.addEventListener("click", () => {
-    const textarea = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
+    const textarea = document.getElementById("post-content") as HTMLTextAreaElement | null;
     if (!textarea) return;
     const iframeTpl = `\n<iframe src="https://www.youtube.com/embed/VIDEO_ID" title="Video" frameborder="0" allowfullscreen></iframe>\n`;
     insertSnippetAtCaret(textarea, iframeTpl);
@@ -1436,13 +1342,13 @@ export function initPostHandlers() {
     const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
     if (button?.disabled) return;
     if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
-    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
+    const msgEl = document.getElementById("post-msg");
     try {
       const token = getToken();
       const branch = getBranch();
       const slug = ensurePostSlug({ allowSelected: true });
-      const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
-      const files = ((document.getElementById("post-cover-file") as HTMLInputElement | null) as HTMLInputElement | null)?.files;
+      const lang = fieldValue("post-lang", "zh-cn");
+      const files = (document.getElementById("post-cover-file") as HTMLInputElement | null)?.files;
 
       if (!token) throw new Error("请先填写 GitHub Token");
       if (!files || files.length === 0) throw new Error("请先选择封面图片");
@@ -1459,7 +1365,7 @@ export function initPostHandlers() {
       if (coverInput) coverInput.value = coverPath;
       const fileInput = (document.getElementById("post-cover-file") as HTMLInputElement | null);
       if (fileInput) fileInput.value = "";
-      const nameEl = (document.getElementById("post-cover-filename") as HTMLElement | null);
+      const nameEl = document.getElementById("post-cover-filename");
       if (nameEl) nameEl.textContent = "未选择";
       savePostDraftLocally();
       setMsg(msgEl, `封面图片上传成功：${result.name}（已自动填入封面路径）`);
@@ -1475,13 +1381,13 @@ export function initPostHandlers() {
     const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
     if (button?.disabled) return;
     if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
-    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
+    const msgEl = document.getElementById("post-msg");
     try {
       const token = getToken();
       const branch = getBranch();
       const slug = ensurePostSlug({ allowSelected: true });
-      const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
-      const files = ((document.getElementById("post-files") as HTMLInputElement | null) as HTMLInputElement | null)?.files;
+      const lang = fieldValue("post-lang", "zh-cn");
+      const files = (document.getElementById("post-files") as HTMLInputElement | null)?.files;
 
       if (!token) throw new Error("请先填写 GitHub Token");
       if (!files || files.length === 0) throw new Error("请先选择文件");
@@ -1514,7 +1420,7 @@ export function initPostHandlers() {
 
       assertEditorTargetUnchanged(editorTarget);
       for (const { name, file } of thumbnails) addUploadThumb(name, URL.createObjectURL(file));
-      const textarea = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
+      const textarea = document.getElementById("post-content") as HTMLTextAreaElement | null;
       const snippets = uploaded.map((f) => {
         if (f.type.startsWith("image/")) return `![](./assets/${f.name})`;
         if (f.type.startsWith("video/")) return `<video controls src="./assets/${f.name}"></video>`;
@@ -1544,7 +1450,7 @@ export function initPostHandlers() {
   verifyButton?.addEventListener("click", async () => {
     const publication = lastPublication;
     if (!publication) return;
-    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
+    const msgEl = document.getElementById("post-msg");
     await runExclusive(verifyButton, async () => {
       setMsg(msgEl, "正在检查线上版本…");
       try {
@@ -1568,24 +1474,24 @@ export function initPostHandlers() {
 
   (document.getElementById("publish-post-btn") as HTMLInputElement | null)?.addEventListener("click", async (event) => {
     const button = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
-    const msgEl = (document.getElementById("post-msg") as HTMLElement | null);
+    const msgEl = document.getElementById("post-msg");
     await runExclusive(button, async () => {
       try {
         autoSaveDebounced.flush();
         const token = getToken();
         const branch = getBranch();
-        const lang = (((document.getElementById("post-lang") as HTMLSelectElement | null) as HTMLSelectElement | null)?.value || "zh-cn").trim();
-        const title = (((document.getElementById("post-title") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-        const dateInput = (((document.getElementById("post-date") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const lang = fieldValue("post-lang", "zh-cn");
+        const title = fieldValue("post-title");
+        const dateInput = fieldValue("post-date");
         const date = toIsoDateTime(dateInput) || new Date().toISOString();
-        const description = (((document.getElementById("post-desc") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-        const image = (((document.getElementById("post-cover") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-        const category = (((document.getElementById("post-category") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-        const subCategory = (((document.getElementById("post-subcategory") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
-        const subCategory2 = (((document.getElementById("post-subcategory2") as HTMLInputElement | null) as HTMLInputElement | null)?.value || "").trim();
+        const description = fieldValue("post-desc");
+        const image = fieldValue("post-cover");
+        const category = fieldValue("post-category");
+        const subCategory = fieldValue("post-subcategory");
+        const subCategory2 = fieldValue("post-subcategory2");
         const pinnedCheckbox = (document.getElementById("post-pinned") as HTMLInputElement | null);
         const pinned = pinnedCheckbox instanceof HTMLInputElement ? pinnedCheckbox.checked : false;
-        const contentInput = (document.getElementById("post-content") as HTMLTextAreaElement | null) as HTMLTextAreaElement | null;
+        const contentInput = document.getElementById("post-content") as HTMLTextAreaElement | null;
         const content = sanitizeMarkdownImageAlt(contentInput?.value || "");
         if (contentInput) contentInput.value = content;
         const inputSlug = ensurePostSlug();

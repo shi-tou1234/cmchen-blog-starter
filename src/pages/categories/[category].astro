@@ -5,12 +5,11 @@ import ArchiveExplorer from '@components/misc/ArchiveExplorer.astro'
 
 import { siteConfig } from '@/config'
 import { getBlogEntrySort } from '@utils/content-utils'
-import i18nit from '@i18n/translation'
+import t from '@i18n/language/zh-cn'
 
 import { decodeCategoryParam, encodeCategoryParam, buildCategoriesMap } from '@utils/blog-taxonomy';
 
 const currentLang = 'zh-cn';
-const t = i18nit(currentLang);
 
 export async function getStaticPaths() {
   const posts = await getBlogEntrySort();
@@ -35,12 +34,12 @@ const allBlogPosts = await getBlogEntrySort();
 const categoryCount = currentCategory
   ? (buildCategoriesMap(allBlogPosts, currentLang)[currentCategory] || []).length
   : allBlogPosts.length;
-const pageTitle = `${currentCategory} - ${t("header.categories")} - ${siteConfig.title}`;
+const pageTitle = `${currentCategory} - ${t.header.categories} - ${siteConfig.title}`;
 ---
 
 <MainPageLayout title={pageTitle} lang={currentLang}>
   <div class="relative z-10 mx-auto w-full max-w-[var(--page-width)]">
-    <Cover title={currentCategory || t("cover.title.categories")} subTitle={t("cover.subTitle.archive", {count: categoryCount})} />
+    <Cover title={currentCategory || t.cover.title.categories} subTitle={t.cover.subTitle.archive(categoryCount)} />
 
     <div class="py-6 text-[var(--text-color)]">
       <ArchiveExplorer posts={allBlogPosts} language={currentLang} initialCategory={currentCategory} />

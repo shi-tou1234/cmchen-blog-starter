@@ -14,8 +14,6 @@ declare global {
         results: Array<{ data: () => Promise<{ url: string; meta: { title: string }; excerpt: string }> }>;
       }>;
     };
-    /** 卡片入场动画的 IntersectionObserver（utils/reveal.ts 持有，换页时先断开旧的） */
-    __postCardRevealObserver?: IntersectionObserver;
     /** 全局键盘快捷键只绑定一次（KeyboardShortcuts.astro） */
     __keyboardShortcutsBound?: boolean;
   }

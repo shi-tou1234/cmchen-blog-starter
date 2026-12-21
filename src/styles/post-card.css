@@ -23,6 +23,9 @@
   background: var(--post-card-tone);
   box-shadow: 0 1px 2px var(--shadow-color);
 }
+.post-card__surface[data-route-deferred] {
+  contain-intrinsic-block-size: auto 410px;
+}
 /* 入场结束后移除滤镜，避免悬停时整张卡片继续经过滤镜合成。 */
 .post-card[data-card-reveal].post-card-reveal.is-visible {
   filter: none;
@@ -175,16 +178,6 @@
   letter-spacing: -0.6px;
   color: var(--post-card-ink);
   overflow-wrap: anywhere;
-}
-.post-card__lang {
-  display: inline-block;
-  margin-left: 8px;
-  font:
-    10px ui-monospace,
-    monospace;
-  text-transform: uppercase;
-  color: var(--post-card-muted);
-  letter-spacing: 0;
 }
 .post-card__summary {
   margin: 0;

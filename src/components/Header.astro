@@ -6,22 +6,21 @@ import FontSizeControl from "./control/FontSizeControl.astro"
 import headerContact from "@/data/header-contact"
 import siteInfo from "@/data/site-info"
 import HeaderLogoFracture from "./header/HeaderLogoFracture.astro"
-import HeaderLogoScrollHide from "./header/HeaderLogoScrollHide.astro"
-import CopyEmail from "./header/CopyEmail.astro"
 import RunningDays from "./header/RunningDays.astro"
-import HeaderScroll from "./header/HeaderScroll.astro"
 import PagefindLoader from "./header/PagefindLoader.astro"
 
-import i18nit from '@i18n/translation'
-import { getRelativeLocaleUrl } from '@utils/url-utils';
+interface Props {
+  navItems: { href: string; label: string }[];
+}
+const { navItems } = Astro.props;
 
-const currentLang = 'zh-cn';
-const t = i18nit(currentLang);
-
-const indexPage = getRelativeLocaleUrl(currentLang, "/");
-const archivesPage = getRelativeLocaleUrl(currentLang, "/archives/");
-const aboutPage = getRelativeLocaleUrl(currentLang, "/about/");
-const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
+/** 比较路径时忽略末尾斜杠：/archives 与 /archives/ 视为同一页 */
+const normalizePath = (path: string) => {
+  const value = String(path || "/");
+  return value.length > 1 ? value.replace(/\/+$/, "") : value;
+};
+const currentPath = normalizePath(Astro.url.pathname);
+const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
 ---
 
 <!-- header -->
@@ -29,7 +28,7 @@ const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
 <div class="header-inner relative grid grid-cols-[auto_1fr_auto] items-center pt-2 md:py-4 text-[var(--text-color)] max-w-[var(--header-width)] mx-auto">
     <!-- logo -->
     <div class="pr-3 md:pr-5 py-2 z-30 shrink-0 header-logo col-start-1">
-        <a href={ indexPage } >
+        <a href={navItems[0].href} >
             <span class="header-slice-text text-2xl md:text-3xl font-bold" data-text={siteInfo.title} data-header-logo="true">
               <span class="header-slice-text__base">{ siteInfo.title }</span>
               <span class="header-slice-text__shards" aria-hidden="true"></span>
@@ -44,34 +43,15 @@ const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
     <!-- nav_bar (desktop) -->
     <div id="nav-bar" class="hidden md:flex col-start-2 justify-self-center items-center justify-center font-bold z-20 text-base lg:text-lg">
       <div id="nav-bar-list" class="transition relative z-10 flex items-center justify-center rounded-outer p-2 overflow-x-auto whitespace-nowrap max-w-[min(58vw,860px)]">
-      <a href={ indexPage } class={`nav-link-item transition-colors rounded-lg px-2 lg:px-3 py-1 mx-1 hover:text-current shrink-0 ${
-            Astro.url.pathname === indexPage
-                ? 'bg-[var(--hover-bg-color)] is-active'
-                : 'hover:bg-[var(--hover-bg-color)]'
-            }`}>
-            <span class="nav-link-text">{t("header.home")}</span>
-        </a>
-      <a href={ archivesPage } class={`nav-link-item transition-colors rounded-lg px-2 lg:px-3 py-1 mx-1 hover:text-current shrink-0 ${
-            Astro.url.pathname === archivesPage
-                ? 'bg-[var(--hover-bg-color)] is-active'
-                : 'hover:bg-[var(--hover-bg-color)]'
-            }`}>
-            <span class="nav-link-text">{t("header.archive")}</span>
-        </a>
-        <a href={ aboutPage } class={`nav-link-item transition-colors rounded-lg px-2 lg:px-3 py-1 mx-1 hover:text-current shrink-0 ${
-            Astro.url.pathname === aboutPage
-                ? 'bg-[var(--hover-bg-color)] is-active'
-                : 'hover:bg-[var(--hover-bg-color)]'
-            }`}>
-            <span class="nav-link-text">{t("header.about")}</span>
-        </a>
-        <a href={ toolsPage } class={`nav-link-item transition-colors rounded-lg px-2 lg:px-3 py-1 mx-1 hover:text-current shrink-0 ${
-          Astro.url.pathname === toolsPage
-                ? 'bg-[var(--hover-bg-color)] is-active'
-                : 'hover:bg-[var(--hover-bg-color)]'
-            }`}>
-          <span class="nav-link-text">{t("header.tools")}</span>
-        </a>
+        {navItems.map(({ href, label }) => (
+          <a href={href} class={`nav-link-item transition-colors rounded-lg px-2 lg:px-3 py-1 mx-1 hover:text-current shrink-0 ${
+                isCurrentPage(href)
+                    ? 'bg-[var(--hover-bg-color)] is-active'
+                    : 'hover:bg-[var(--hover-bg-color)]'
+                }`}>
+            <span class="nav-link-text">{label}</span>
+          </a>
+        ))}
       </div>
     </div>
     
@@ -352,7 +332,12 @@ const toolsPage = getRelativeLocaleUrl(currentLang, "/tools/");
 </style>
 
 <HeaderLogoFracture />
-<HeaderLogoScrollHide />
-<CopyEmail />
-<HeaderScroll />
 <PagefindLoader />
+
+<script>
+  import './header/HeaderLogoScrollHide';
+  import './header/CopyEmail';
+  import './header/HeaderScroll';
+  import '@utils/search-modal';
+  import '@utils/navigation-preload';
+</script>

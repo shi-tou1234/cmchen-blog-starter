@@ -80,11 +80,6 @@ export function setBodyScrollLocked(key: string, locked: boolean): void {
   document.dispatchEvent(new CustomEvent('modal:scroll-lock', { detail: { locked: scrollLocks.size > 0 } }));
 }
 
-/** 兼容旧调用点；新代码请用 setBodyScrollLocked(key, bool) */
-export function lockBodyScroll(locked: boolean): void {
-  setBodyScrollLocked('legacy', locked);
-}
-
 /** 背景滚动锁是否生效（供其他模块判断，例如回顶按钮） */
 export function isBodyScrollLocked(): boolean {
   pruneDisconnectedModals();

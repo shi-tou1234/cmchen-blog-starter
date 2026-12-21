@@ -6,7 +6,8 @@ import Search from '@components/misc/Search.astro';
 import KeyboardShortcuts from '@components/control/KeyboardShortcuts.astro';
 import MobileFab from '@components/control/MobileFab.astro';
 import blogGuideContent from '@/data/blog-guide-content';
-import { getRelativeLocaleUrl } from '@utils/url-utils';
+import t from '@i18n/language/zh-cn';
+import { baseUrl } from '@utils/url-utils';
 
 
 interface Props {
@@ -24,21 +25,19 @@ interface Props {
 const { title, lang, description, image, type, updateNotice = null } = Astro.props;
 const guideText = blogGuideContent['zh-cn'];
 
-const navIndex = getRelativeLocaleUrl(lang, '/');
-const navArchives = getRelativeLocaleUrl(lang, '/archives/');
-const navAbout = getRelativeLocaleUrl(lang, '/about/');
-const navTools = getRelativeLocaleUrl(lang, '/tools/');
-const navHomeLabel = '首页';
-const navArchiveLabel = '归档';
-const navAboutLabel = '关于';
-const navToolsLabel = '工具栏';
+const navItems = [
+  { id: 'home', href: baseUrl('/'), label: t.header.home, icon: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12H15V22' },
+  { id: 'archives', href: baseUrl('/archives/'), label: t.header.archive, icon: 'M21 8V21H3V8 M1 3H23V8H1Z M10 12H14' },
+  { id: 'about', href: baseUrl('/about/'), label: t.header.about, icon: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0Z' },
+  { id: 'tools', href: baseUrl('/tools/'), label: t.header.tools, icon: 'M14.7 6.3a4 4 0 0 0-5.6 5.6L3 18v3h3l6.1-6.1a4 4 0 0 0 5.6-5.6l-3-3z M12.5 8.5 16 5' },
+];
 ---
 
 <Layout title={title} lang={lang} description={description} image={image} type={type}>
   <slot name="head" slot="head" />
   <div class="flex flex-col min-h-screen">
     <div>
-      <Header />
+      <Header navItems={navItems} />
     </div>
     <main id="main-content" class="relative z-10 flex-grow transition-fade pt-[var(--header-height)] md:pt-[var(--header-height-lg)]">
       <slot />
@@ -100,22 +99,14 @@ const navToolsLabel = '工具栏';
 
     <!-- 移动端底部导航栏 -->
     <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Mobile navigation">
-      <a href={navIndex} class="mobile-bottom-nav__link" data-nav-home>
-        <svg class="mobile-bottom-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        <span class="mobile-bottom-nav__label">{navHomeLabel}</span>
-      </a>
-      <a href={navArchives} class="mobile-bottom-nav__link" data-nav-archives>
-        <svg class="mobile-bottom-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-        <span class="mobile-bottom-nav__label">{navArchiveLabel}</span>
-      </a>
-      <a href={navAbout} class="mobile-bottom-nav__link" data-nav-about>
-        <svg class="mobile-bottom-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span class="mobile-bottom-nav__label">{navAboutLabel}</span>
-      </a>
-      <a href={navTools} class="mobile-bottom-nav__link" data-nav-tools>
-        <svg class="mobile-bottom-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.6 5.6L3 18v3h3l6.1-6.1a4 4 0 0 0 5.6-5.6l-3-3z"/><path d="M12.5 8.5 16 5"/></svg>
-        <span class="mobile-bottom-nav__label">{navToolsLabel}</span>
-      </a>
+      {navItems.map(({ id, href, label, icon }) => (
+        <a href={href} class="mobile-bottom-nav__link" {...{ ['data-nav-' + id]: true }}>
+          <svg class="mobile-bottom-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d={icon} />
+          </svg>
+          <span class="mobile-bottom-nav__label">{label}</span>
+        </a>
+      ))}
     </nav>
 
     <!-- 移动端收拢式浮动按钮（替代顶栏汉堡与文章页浮动按钮簇） -->
@@ -143,7 +134,7 @@ const navToolsLabel = '工具栏';
    */
   import { createModalController } from '@utils/modal';
   import { onPageLifecycle } from '@utils/page-lifecycle';
-  import { initBackToTop } from '@utils/back-to-top';
+  import '@utils/back-to-top';
 
   const seenKey = 'cmchen_blog_update_seen_version_v1';
   const byId = (id: string) => document.getElementById(id);
@@ -192,9 +183,6 @@ const navToolsLabel = '工具栏';
   onPageLifecycle(() => {
     bindDialog('guide');
     bindDialog('update');
-    if (!document.querySelector('.post-right-sidebar')) {
-      initBackToTop(byId('backtop-global'), byId('progress-circle-global'), { shownDisplay: 'flex' });
-    }
   });
 </script>
 

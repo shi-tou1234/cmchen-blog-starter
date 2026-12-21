@@ -20,13 +20,18 @@ function slugify(text: string): string {
     .replace(/^-|-$/g, '');
 }
 
+// 侧栏目录与移动端面板共享同一份标题缓存，避免换页时重复扫描和分配 id。
+const headingCache = new WeakMap<HTMLElement, TocHeading[]>();
+
 /** 读取正文标题；没有 id 的补一个稳定 id，重复标题自动加序号 */
 export function getTocHeadings(): TocHeading[] {
   const markdown = document.querySelector('.markdown-content');
   if (!(markdown instanceof HTMLElement)) return [];
+  const cached = headingCache.get(markdown);
+  if (cached) return cached;
 
   const used = new Set<string>();
-  return Array.from(markdown.querySelectorAll<HTMLHeadingElement>('h2, h3'))
+  const headings = Array.from(markdown.querySelectorAll<HTMLHeadingElement>('h2, h3'))
     .map((element) => {
       const text = (element.textContent || '').trim();
       if (!text) return null;
@@ -51,6 +56,8 @@ export function getTocHeadings(): TocHeading[] {
       } as TocHeading;
     })
     .filter((item): item is TocHeading => item !== null);
+  headingCache.set(markdown, headings);
+  return headings;
 }
 
 /** 标题滚动时的顶部留白：跟随当前页头高度 */

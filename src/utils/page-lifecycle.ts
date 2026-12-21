@@ -11,7 +11,7 @@ export function onPageLifecycle(init: () => void): void {
 
 /**
  * 支持清理的页面生命周期注册。
- * 每次触发（立即 + astro:page-load / astro:after-swap）时，先执行上一轮注册的所有清理函数，再执行新一轮 init。
+ * 模块首次执行和每次替换 body 后各初始化一次，避免 page-load 时重新绑定和重播动画。
  * init 内通过传入的 cleanup(fn) 登记清理动作（removeEventListener / clearInterval / disconnect 等）。
  */
 export function onPageScoped(init: (cleanup: (fn: () => void) => void) => void): void {
@@ -31,7 +31,6 @@ export function onPageScoped(init: (cleanup: (fn: () => void) => void) => void):
   }
 
   runInit();
-  document.addEventListener('astro:page-load', runInit);
   document.addEventListener('astro:after-swap', runInit);
 }
 

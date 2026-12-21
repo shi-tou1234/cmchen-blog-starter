@@ -3,11 +3,10 @@
  * 并把当前查询同步到 URL 的 search / search-category 参数（刷新或分享链接后仍可还原）。
  * 弹层的开合、焦点圈定与滚动锁交给 modal.ts。
  */
-import i18nit from '@i18n/translation';
+import t from '@i18n/language/zh-cn';
 import { createModalController, hasOpenModal } from './modal';
 import { baseUrl } from './url-utils';
 
-const t = i18nit('zh-cn');
 const historyKey = 'cmchen_search_history_v1';
 const suggestions = ['AI 工具', '学习笔记', '归档', '博客指南', '生活记录'];
 const resultLimit = 12;
@@ -141,7 +140,7 @@ function mountSearch() {
 
     if (!query) {
       renderRecommendations();
-      showStatus(t('search.placeholder'));
+      showStatus(t.search.placeholder);
       return;
     }
 
@@ -153,7 +152,7 @@ function mountSearch() {
     }
 
     results.setAttribute('aria-busy', 'true');
-    showStatus(t('search.searching'));
+    showStatus(t.search.searching);
     try {
       const ready = await window.__loadPagefindNow?.();
       if (!isCurrent()) return;
@@ -176,21 +175,36 @@ function mountSearch() {
       more.type = 'button';
       more.className = 'block w-full p-3 text-sm text-[var(--link-color)] hover:bg-[var(--hover-bg-color)]';
 
-      const appendPage = async () => {
-        const end = shown === 0 && position ? position.count : shown + resultLimit;
-        const batch = matches.slice(shown, end);
-        const articles = await Promise.all(batch.map(match => match.data()));
-        if (!isCurrent()) return;
-
-        if (!shown) results.replaceChildren(more);
-        const first = shown;
-        more.insertAdjacentHTML('beforebegin', articles.map((article) => `
+      const renderMatch = async (match: (typeof matches)[number]) => {
+        const article = await match.data();
+        return `
           <div class="border-b border-[var(--border-color)] p-4 hover:bg-[var(--hover-bg-color)]">
             <a data-search-article href="${escapeHtml(article.url)}" class="block no-underline">
               <h3 class="mb-2 text-lg font-semibold text-[var(--text-color)]">${escapeHtml(article.meta.title || article.url)}</h3>
               <p class="text-sm text-[var(--cover-subtitle-color)]">${article.excerpt}</p>
             </a>
-          </div>`).join(''));
+          </div>`;
+      };
+
+      const appendPage = async () => {
+        const first = shown;
+        const end = !first && position ? Math.max(position.count, resultLimit) : first + resultLimit;
+        const pending = matches.slice(first, end).map(renderMatch);
+        const page = Promise.all(pending);
+        // 并行取完整批次，首屏先按排名展示前三条。恢复历史和翻页仍一次完成。
+        let preview = 0;
+        if (!first && !position && pending.length > 3) {
+          const top = await Promise.race([Promise.all(pending.slice(0, 3)), page]);
+          if (!isCurrent()) return;
+          results.innerHTML = top.join('');
+          preview = top.length;
+        }
+        const articles = await page;
+        if (!isCurrent()) return;
+
+        if (!first && !preview) results.replaceChildren();
+        if (!first) results.append(more);
+        more.insertAdjacentHTML('beforebegin', articles.slice(preview).join(''));
         shown += articles.length;
         feedback.textContent = `共 ${matches.length} 条结果，已显示 ${shown} 条`;
         if (first && document.activeElement === more) {
@@ -220,7 +234,7 @@ function mountSearch() {
     } catch (error) {
       if (!isCurrent()) return;
       console.warn('Search failed:', error);
-      showStatus(t('search.error'), '<button type="button" class="search-suggestion-chip mt-3" data-search-retry>重试</button>');
+      showStatus(t.search.error, '<button type="button" class="search-suggestion-chip mt-3" data-search-retry>重试</button>');
     } finally {
       if (isCurrent()) results.removeAttribute('aria-busy');
     }

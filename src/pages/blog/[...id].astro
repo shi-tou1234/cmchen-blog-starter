@@ -3,24 +3,23 @@ import '@styles/global.css'
 import { siteConfig, licenseConfig, externalUrlsConfig } from '@/config'
 import MainPageLayout from '@layouts/MainPageLayout.astro'
 import Markdown from '@components/misc/Markdown.astro'
-import ReadingStyles from '@components/misc/ReadingStyles.astro'
+import { quoteFont, readingStyles } from '@utils/reading-styles'
 import ImageModule from '@components/misc/ImageModule.astro'
 import BackTop from '@components/control/BackTop.astro'
 import PostToc from '@components/control/PostToc.astro'
 import CategoryPostNavi from '@components/control/CategoryPostNavi.astro'
 import LicenseCard from '@components/misc/LicenseCard.astro'
 import BlogNavi from '@components/control/BlogNavi.astro'
-import ReadingTime from '@components/misc/ReadingTime.astro'
 import Comments from '@components/misc/Comments.astro'
 import DerivationPopup from '@components/misc/DerivationPopup.astro'
 
 import { render } from 'astro:content'
-import i18nit from '@i18n/translation'
+import t from '@i18n/language/zh-cn'
 
-import { getRelativeLocaleUrl } from '@/utils/url-utils'
+import { baseUrl } from '@/utils/url-utils'
 import { formatFullDate } from '@/utils/time'
 import { getBlogEntrySort } from '@utils/content-utils'
-import { estimateReadingMinutes, estimateWordCount } from '@utils/reading-time'
+import { readingStats } from '@utils/reading-time'
 import { getPostCategories, encodeCategoryParam } from '@utils/blog-taxonomy'
 import { resolveCoverImage } from '@utils/cover-image-api'
 import { resolveAssetUrl } from '@utils/asset-url'
@@ -28,7 +27,6 @@ import { resolveAssetUrl } from '@utils/asset-url'
 
 const currentLang = 'zh-cn';
 const commentsEnabled = Boolean(externalUrlsConfig.giscusRepoId && externalUrlsConfig.giscusCategoryId);
-const t = i18nit(currentLang);
 
 export async function getStaticPaths() {
     
@@ -56,14 +54,15 @@ export async function getStaticPaths() {
 }
 const { entry, prev, next } = Astro.props;
 const { Content } = await render(entry); // 获取渲染后的正文内容
+const styles = readingStyles(entry.rendered?.html);
 
 const pageTitle = entry.data.title + ' - ' + siteConfig.title;
 const currentCategories = getPostCategories(entry, currentLang);
 const resolvedCover = await resolveCoverImage(entry, currentCategories);
-const readingMinutes = estimateReadingMinutes(entry.body || '');
-const wordCount = estimateWordCount(entry.body || '');
+const { minutes, wordCount } = readingStats(entry.body);
+const badgeClass = 'rounded border border-[var(--border-color)] bg-[var(--bg-color)]/85 px-2 py-1 text-xs text-[var(--text-color)] shadow-sm';
 const backButtonText = '返回上一页';
-const backFallbackUrl = getRelativeLocaleUrl(currentLang, '/');
+const backFallbackUrl = baseUrl('/');
 const allBlogPosts = await getBlogEntrySort();
 const rootCategory = currentCategories[0] || '';
 const activeCategory = currentCategories.length > 1 ? currentCategories[currentCategories.length - 1] : rootCategory;
@@ -74,10 +73,10 @@ const sameCategoryPosts = activeCategory
         .filter((post) => post.id !== entry.id && getPostCategories(post, currentLang).includes(activeCategory))
         .slice(0, 4)
     : [];
-const categoryPageUrl = activeCategory ? getRelativeLocaleUrl(currentLang, `/categories/${encodeCategoryParam(activeCategory)}`) : '';
+const categoryPageUrl = activeCategory ? baseUrl(`/categories/${encodeCategoryParam(activeCategory)}/`) : '';
 const categoryLinks = currentCategories.map((category) => ({
     category,
-    url: getRelativeLocaleUrl(currentLang, `/categories/${encodeCategoryParam(category)}`),
+    url: baseUrl(`/categories/${encodeCategoryParam(category)}/`),
 }));
 const homeLabel = '首页';
 const updatedLabel = '最后更新于';
@@ -87,13 +86,17 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
 
 ---
 <MainPageLayout title={pageTitle} lang={currentLang} description={entry.data.description} image={ogImageSrc} type="article">
-    <ReadingStyles slot="head" html={entry.rendered?.html} />
+    <Fragment slot="head">
+        {styles.map(href => href === quoteFont
+            ? <link rel="preload" as="style" href={href} />
+            : <link rel="stylesheet" href={href} />)}
+    </Fragment>
     <div class="post-layout-wrapper">
         <!-- 纯占位留白：与线上一致，给左上角被左移的 logo/slogan 让位，避免正文压上去 -->
         <div class="post-left-spacer" aria-hidden="true"></div>
         <div id="post-reading-shell" class="post-content-column">
             <nav class="mb-4 text-sm text-[var(--text-color)]/65" aria-label="面包屑导航">
-                <a href={getRelativeLocaleUrl(currentLang, '/')} class="hover:text-[var(--link-color)]">{homeLabel}</a>
+                <a href={baseUrl('/')} class="hover:text-[var(--link-color)]">{homeLabel}</a>
                 {categoryLinks.map((link) => (
                     <>
                         <span class="px-2">&gt;</span>
@@ -107,7 +110,10 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
             <div class="mb-8 text-center">
                 <h1 data-pagefind-body data-pagefind-meta="title" class="font-bold text-3xl mb-2 pt-10 text-[var(--text-color)]">{ entry.data.title }</h1>
                 <div class="pt-2">
-                    <ReadingTime minutes={readingMinutes} words={wordCount} language={currentLang} />
+                    <div class="inline-flex items-center gap-2">
+                        {wordCount > 0 && <span class={badgeClass}>{wordCount} 字</span>}
+                        <span class={badgeClass}>{t.readingTime.minutes(minutes)}</span>
+                    </div>
                 </div>
                 <div class="flex flex-wrap items-center justify-center gap-3 pt-4 pb-2">
                     <p class="font-bold text-[var(--text-color)]/60">{ formatFullDate(entry.data.pubDate, currentLang) }</p>
@@ -143,6 +149,8 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
                     )}
                 </div>
             )}
+            {/* 字体声明不阻塞 ClientRouter 换页，正文前的原生样式链接也兼容无脚本访问。 */}
+            {styles.includes(quoteFont) && <link rel="stylesheet" href={quoteFont} />}
             <Markdown class="mb-6 markdown-content onload-animation">
                 <Content />
             </Markdown>
@@ -167,9 +175,9 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
             {commentsEnabled && <Comments />}
         </div>
 
-        <aside class="post-right-sidebar" aria-label={t('toc')}>
+        <aside class="post-right-sidebar" aria-label={t.toc}>
             <div class="post-right-sidebar-inner">
-                <PostToc title={t('toc')} />
+                <PostToc title={t.toc} />
                 <div class="post-back-floating">
                     <button
                         id="post-back-button"

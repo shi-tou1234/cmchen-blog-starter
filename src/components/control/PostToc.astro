@@ -33,20 +33,18 @@ const { title } = Astro.props;
    * 文章浮动目录：复用 post-toc.ts 的标题数据，滚动时二分定位当前章节、更新目录进度条与百分比；
    * 点击条目平滑滚动到对应标题，换页时注销监听。
    */
-  import { onPageLifecycle, pageSignal } from "../../utils/page-lifecycle";
-  import { getScrollProgressPercent } from "../../utils/scroll";
+  import { onPageScoped, pageSignal } from "../../utils/page-lifecycle";
+  import { onPageScroll } from "../../utils/scroll";
   import { activeTocId, getTocHeadings, scrollToTocHeading } from "../../utils/post-toc";
 
 function initPostToc() {
   const root = document.getElementById('post-toc-root');
   if (!(root instanceof HTMLElement)) return;
-
-  // 同一页面重复初始化时跳过，避免初始化两遍、监听叠加
-  if (root.dataset.tocBound === 'true') return;
-  root.dataset.tocBound = 'true';
-
-  const markdown = document.querySelector('.markdown-content');
-  if (!(markdown instanceof HTMLElement)) return;
+  const mobile = matchMedia('(max-width: 767px)');
+  if (mobile.matches) {
+    mobile.addEventListener('change', initPostToc, { once: true, signal: pageSignal() });
+    return;
+  }
 
   const panel = document.getElementById('post-toc-panel');
   const list = document.getElementById('post-toc-list');
@@ -67,7 +65,7 @@ function initPostToc() {
 
   root.classList.remove('post-toc-root--hidden');
 
-  const links = headings.map(({ id, level, text }) => {
+  const links = new Map(headings.map(({ id, level, text }) => {
     const item = document.createElement('li');
     item.className = 'post-toc-item post-toc-item--' + (level === 3 ? 'sub' : 'main');
     const link = document.createElement('a');
@@ -76,34 +74,17 @@ function initPostToc() {
     link.textContent = text;
     item.append(link);
     list.append(item);
-    return link;
-  });
+    return [id, link] as const;
+  }));
   let activeId = '';
   const signal = pageSignal();
-  let frame = 0;
   let navigatingTimeout: number | undefined;
   let isNavigating = false;
   let suspendAutoKeepVisibleUntil = 0;
 
 
-  const updateProgress = () => {
-    const progressBar = document.getElementById('post-toc-progress-bar');
-    const progressText = document.getElementById('post-toc-progress-text');
-    if (!progressBar || !progressText) return;
-
-    const percent = getScrollProgressPercent();
-    progressBar.style.transform = `scaleX(${percent / 100})`;
-    progressText.textContent = `${percent}%`;
-  };
-
-  const onScrollProgress = () => {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      updateProgress();
-      if (!isNavigating) updateActive(activeTocId(headings));
-    });
-  };
+  const progressBar = document.getElementById('post-toc-progress-bar');
+  const progressText = document.getElementById('post-toc-progress-text');
 
   const setPanelOpen = (open: boolean) => {
     panel.classList.toggle('is-open', open);
@@ -132,12 +113,12 @@ function initPostToc() {
 
   const updateActive = (id: string, force = false) => {
     if (!id || (!force && activeId === id)) return;
+    links.get(activeId)?.classList.remove('is-active');
     activeId = id;
-    for (const link of links) {
-      const active = link.dataset.tocTarget === id;
-      link.classList.toggle('is-active', active);
-      if (active) keepActiveLinkVisible(link, force);
-    }
+    const link = links.get(id);
+    if (!link) return;
+    link.classList.add('is-active');
+    keepActiveLinkVisible(link, force);
   };
 
   const endNavigation = () => {
@@ -147,11 +128,9 @@ function initPostToc() {
     updateActive(activeTocId(headings));
   };
 
-  links.forEach((link) => {
+  links.forEach((link, targetId) => {
     link.addEventListener('click', (event: Event) => {
       event.preventDefault();
-      const targetId = link.getAttribute('data-toc-target');
-      if (!targetId) return;
 
       if (window.innerWidth < 1024) {
         setPanelOpen(false);
@@ -166,26 +145,16 @@ function initPostToc() {
     });
   });
 
-  const observer = new IntersectionObserver(
-    () => {
-      if (isNavigating) return;
-      updateActive(activeTocId(headings));
-    },
-    {
-      root: null,
-      rootMargin: '-80px 0px -55% 0px',
-      threshold: 0,
-    },
-  );
-
-  headings.forEach((heading) => observer.observe(heading.element));
-  signal.addEventListener('abort', () => {
-    observer.disconnect();
-    cancelAnimationFrame(frame);
-    clearTimeout(navigatingTimeout);
+  signal.addEventListener('abort', () => clearTimeout(navigatingTimeout));
+  let lastPercent = -1;
+  onPageScroll(({ percent }) => {
+    if (mobile.matches) return;
+    if (!isNavigating) updateActive(activeTocId(headings));
+    if (lastPercent === percent || !progressBar || !progressText) return;
+    lastPercent = percent;
+    progressBar.style.transform = `scaleX(${percent / 100})`;
+    progressText.textContent = `${percent}%`;
   });
-  updateActive(activeTocId(headings));
-  updateProgress();
 
   fab.onclick = () => {
     const isOpen = panel.classList.contains('is-open');
@@ -257,14 +226,12 @@ function initPostToc() {
   document.addEventListener('keydown', escHandler, { signal });
 
 
-  document.addEventListener('scroll', onScrollProgress, { passive: true, capture: true, signal });
-
   if (window.innerWidth >= 1024) {
     setPanelOpen(false);
   }
 }
 
-onPageLifecycle(initPostToc);
+onPageScoped(initPostToc);
 </script>
 
 <style is:global>

@@ -20,25 +20,64 @@ import { remarkAutoMath } from './src/plugins/remark-auto-math.mjs';
 import { remarkNormalizeLinks } from './src/plugins/remark-normalize-links.mjs';
 import { rehypeKatexPaths } from './src/plugins/rehype-katex-paths.mjs';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, rename } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+
+// 首页内联 CSS。其它页面用相同的资源路径作 Astro 持久化键，直达时仍加载外链。
+async function inlineHomeStyles(/** @type {URL} */ dir, /** @type {Map<string, URL[]>} */ assets) {
+  const file = new URL('index.html', dir);
+  const html = await readFile(file, 'utf8');
+  const head = html.slice(0, html.indexOf('</head>'));
+  let updated = head;
+  const shared = new Map();
+  for (const [tag, href, name] of head.matchAll(/<link rel="stylesheet" href="(\/[\w/-]*_astro\/([\w.-]+\.css))">/g)) {
+    const css = await readFile(new URL('_astro/' + name, dir), 'utf8');
+    // 相对引用依赖外部 CSS 的目录，不能直接搬进文档。
+    if (/<\/style|@import|url\(\s*["']?(?!["']|\/|data:|https?:)/i.test(css)) continue;
+    const key = `data-astro-transition-persist="${href}"`;
+    updated = updated.replace(tag, () => `<style ${key}>${css}</style>`);
+    shared.set(tag, `${tag.slice(0, -1)} ${key}>`);
+  }
+  if (!shared.size) return;
+  await writeFile(file, updated + html.slice(head.length));
+  for (const page of [...assets.values()].flat()) {
+    if (page.href === file.href || !page.pathname.endsWith('.html')) continue;
+    const source = await readFile(page, 'utf8');
+    const next = source.replace(/^[\s\S]*?<\/head>/, head =>
+      head.replace(/<link rel="stylesheet" href="[^"]+">/g, tag => shared.get(tag) ?? tag));
+    if (next !== source) await writeFile(page, next);
+  }
+}
 
 /** @type {import('astro').AstroIntegration} */
 const blogAssets = {
   name: 'blog-assets',
   hooks: {
-    'astro:build:setup'({ target, updateConfig }) {
+    'astro:build:setup'({ target, updateConfig, pages }) {
       if (target !== 'client') return;
-      // 这些小模块在每个页面都被引用，合并后可避免连续的网络往返。
+      // 服务端构建已经产出各路由的 CSS。仅记录外链，内联样式跟随 HTML。
+      const routeStyles = Object.fromEntries([...pages.values()].map(({ route, styles }) => [
+        route.route,
+        styles.flatMap(({ sheet }) => sheet.type === 'external' ? [sheet.src] : []),
+      ]));
+      // 把共享依赖放入每页都有的入口，HTML 解析时即可发起请求。
       function manualChunks(/** @type {string} */ id) {
-        if (/\/src\/utils\/(back-to-top|copy|modal|page-lifecycle|post-toc|scroll|url-utils|viewport)\.ts$/.test(id)) {
+        if (/\/astro\/dist\/(transitions|prefetch)\//.test(id) || id.includes('/astro/components/ClientRouter.astro?')) {
+          return 'blog-router';
+        }
+        if (id.includes('/src/components/Header.astro?astro&type=script') ||
+            /\/src\/utils\/(back-to-top|copy|modal|page-lifecycle|post-toc|scroll|url-utils|viewport)\.ts$/.test(id)) {
           return 'blog-common';
         }
       }
-      updateConfig({ build: { rollupOptions: { output: { manualChunks } } } });
+      updateConfig({
+        define: { __BLOG_ROUTE_STYLES__: JSON.stringify(routeStyles) },
+        build: { rollupOptions: { output: { manualChunks } } },
+      });
     },
-    async 'astro:build:done'({ dir }) {
+    async 'astro:build:done'({ dir, assets }) {
+      await inlineHomeStyles(dir, assets);
       const covers = new URL('covers/', dir);
       const cards = new URL('cards/', covers);
       const cache = 'node_modules/.astro/card-covers';
@@ -68,7 +107,6 @@ const blogAssets = {
   },
 };
 
-// https://astro.build/config
 export default defineConfig({
   site: 'https://shi-tou1234.github.io',
   base: '/cmchen-blog-starter/',

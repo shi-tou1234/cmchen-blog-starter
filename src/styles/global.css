@@ -80,6 +80,11 @@
 
 }
 
+[data-route-deferred] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
+}
+
 /* ===== 卡片/区块入场动画：IntersectionObserver 驱动（初始化见 utils/reveal.ts），全站统一入场机制 ===== */
 [data-card-reveal].post-card-reveal {
   opacity: 0;

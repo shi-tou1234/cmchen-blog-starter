@@ -5,14 +5,13 @@ import NavCard from '@components/NavCard.astro';
 import type { NavCardItem } from '@components/NavCard.astro';
 
 import { siteConfig } from '@/config'
-import i18nit from '@i18n/translation'
+import t from '@i18n/language/zh-cn'
 import toolsLinks from '@/data/tools-links'
 
 
 const currentLang = 'zh-cn';
-const t = i18nit(currentLang);
 
-const pageTitle = t("header.tools") + " - " + siteConfig.title;
+const pageTitle = t.header.tools + " - " + siteConfig.title;
 
 const navCards: NavCardItem[] = toolsLinks.map((link) => ({
   name: link.name,
@@ -25,7 +24,7 @@ const navCards: NavCardItem[] = toolsLinks.map((link) => ({
 
 <MainPageLayout title={pageTitle} lang={currentLang}>
     <div class="relative z-10 mx-auto w-full max-w-[var(--page-width)]">
-        <Cover title={t("cover.title.tools")} subTitle={t("cover.subTitle.tools")} />
+        <Cover title={t.cover.title.tools} subTitle={t.cover.subTitle.tools} />
 
         <div class="nav-card-grid">
             {navCards.map((card) => <NavCard item={card} />)}

@@ -2,7 +2,7 @@
 import type { APIRoute } from 'astro'
 import { siteConfig } from '@/config'
 import { getBlogEntrySort } from '@utils/content-utils'
-import { getRelativeLocaleUrl } from '@utils/url-utils'
+import { baseUrl } from '@utils/url-utils'
 
 function escapeXml(text: string): string {
     return String(text ?? '')
@@ -13,16 +13,15 @@ function escapeXml(text: string): string {
         .replace(/'/g, '&apos;')
 }
 
-const currentLang = 'zh-cn'
 
 export const GET: APIRoute = async ({ site }) => {
     if (!site) return new Response('site is not configured', { status: 500 })
 
     const posts = await getBlogEntrySort()
 
-    const feedUrl = new URL(getRelativeLocaleUrl(currentLang, '/'), site).href
+    const feedUrl = new URL(baseUrl('/'), site).href
     const items = posts.map((post) => {
-        const url = new URL(getRelativeLocaleUrl(currentLang, `/blog/${post.id}`), site).href
+        const url = new URL(baseUrl(`/blog/${post.id}`), site).href
         const title = escapeXml(post.data.title)
         const description = escapeXml((post.data.description || post.data.title).slice(0, 200))
         return `    <item>
@@ -41,7 +40,7 @@ export const GET: APIRoute = async ({ site }) => {
     <link>${feedUrl}</link>
     <description>${escapeXml(siteConfig.subTitle)}</description>
     <language>zh-cn</language>
-    <atom:link href="${new URL(getRelativeLocaleUrl(currentLang, '/rss.xml'), site).href}" rel="self" type="application/rss+xml"/>
+    <atom:link href="${new URL(baseUrl('/rss.xml'), site).href}" rel="self" type="application/rss+xml"/>
 ${items}
   </channel>
 </rss>`

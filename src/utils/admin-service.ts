@@ -614,29 +614,7 @@ export class AdminService {
     token: string,
     branch: string,
   ): Promise<void> {
-    const apiPath = this.contentsApiPath(filePath);
-
-    // SHA 冲突常见于并发保存或代理缓存导致的旧 SHA；这里自动重试一次。
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const sha = await this.getFileSha(filePath, token, branch);
-
-      try {
-        await this.githubRequest(apiPath, token, {
-          method: "PUT",
-          body: JSON.stringify({
-            message,
-            content: utf8ToBase64(content),
-            branch,
-            ...(sha ? { sha } : {}),
-          }),
-        });
-        return;
-      } catch (err) {
-        if (!this.isShaConflictError(err) || attempt === 1) {
-          throw err;
-        }
-      }
-    }
+    return this.uploadFile(filePath, utf8ToBase64(content), message, token, branch);
   }
 
   /** null 只允许创建；已有文章只能更新编辑器已读取的版本。 */
@@ -653,7 +631,7 @@ export class AdminService {
   }
 
   /**
-   * 上传二进制文件（content 已是 base64 编码）
+   * 上传已编码的文件。SHA 冲突时重新读取并重试一次，文章版本保存不走这里。
    */
   async uploadFile(
     filePath: string,

@@ -1,5 +1,5 @@
 ---
-import { getRelativeLocaleUrl } from '@utils/url-utils';
+import { baseUrl } from '@utils/url-utils';
 import {
   buildCategoriesMap,
   buildSubcategoriesByRoot,
@@ -7,13 +7,14 @@ import {
   getPostCategories,
 } from '@utils/blog-taxonomy';
 import { buildPostPreview, truncateText } from '@utils/post-preview';
-import { estimateReadingMinutes } from '@utils/reading-time';
+import { readingStats } from '@utils/reading-time';
+import { readingStyleHint } from '@utils/reading-styles';
 import type { CollectionEntry } from 'astro:content';
 
-type BlogEntryWithLocaleStatus = CollectionEntry<'blog'>;
+type BlogEntry = CollectionEntry<'blog'>;
 
 interface Props {
-  posts: BlogEntryWithLocaleStatus[];
+  posts: BlogEntry[];
   language: string;
   initialCategory?: string;
 }
@@ -24,17 +25,17 @@ const {
   initialCategory = '',
 } = Astro.props;
 
-const visiblePosts = posts;
-const categoriesMap = buildCategoriesMap(visiblePosts, language);
-const topLevelCategoriesMap = buildTopLevelCategoriesMap(visiblePosts, language);
-const subcategoriesByRoot = buildSubcategoriesByRoot(visiblePosts, language);
+const categoriesMap = buildCategoriesMap(posts, language);
+const topLevelCategoriesMap = buildTopLevelCategoriesMap(posts, language);
+const subcategoriesByRoot = buildSubcategoriesByRoot(posts, language);
 const topLevelCategories = Object.keys(topLevelCategoriesMap).sort(
   (a, b) => topLevelCategoriesMap[b].length - topLevelCategoriesMap[a].length || a.localeCompare(b),
 );
 
-const archiveTimeZone = language.toLowerCase().startsWith('zh') ? 'Asia/Shanghai' : 'UTC';
+const isChinese = language.toLowerCase().startsWith('zh');
+const archiveTimeZone = isChinese ? 'Asia/Shanghai' : 'UTC';
 const dateFormatter = new Intl.DateTimeFormat(language, {
-  month: language.toLowerCase().startsWith('zh') ? 'numeric' : 'short',
+  month: isChinese ? 'numeric' : 'short',
   day: 'numeric',
   timeZone: archiveTimeZone,
 });
@@ -50,7 +51,7 @@ const monthNumericFormatter = new Intl.DateTimeFormat('en-CA', {
 });
 
 const monthLabelFormatter = new Intl.DateTimeFormat(language, {
-  month: language.toLowerCase().startsWith('zh') ? 'long' : 'long',
+  month: 'long',
   timeZone: archiveTimeZone,
 });
 
@@ -67,20 +68,20 @@ function getCategoryColorSlot(category: string): number {
 }
 
 // 按年 -> 月 -> 文章 三级分组
-const postsByYearMonth = visiblePosts.reduce((acc, post) => {
+const postsByYearMonth = posts.reduce((acc, post) => {
   const year = yearFormatter.format(post.data.pubDate);
   const monthKey = monthNumericFormatter.format(post.data.pubDate);
   if (!acc[year]) acc[year] = {};
   if (!acc[year][monthKey]) acc[year][monthKey] = { label: monthLabelFormatter.format(post.data.pubDate), posts: [] };
   acc[year][monthKey].posts.push(post);
   return acc;
-}, {} as Record<string, Record<string, { label: string; posts: BlogEntryWithLocaleStatus[] }>>);
+}, {} as Record<string, Record<string, { label: string; posts: BlogEntry[] }>>);
 
 // 每年总文章数
 const yearPostCounts: Record<string, number> = {};
 for (const [year, months] of Object.entries(postsByYearMonth)) {
   let total = 0;
-  for (const m of Object.values(months as Record<string, { posts: BlogEntryWithLocaleStatus[] }>)) {
+  for (const m of Object.values(months as Record<string, { posts: BlogEntry[] }>)) {
     total += m.posts.length;
   }
   yearPostCounts[year] = total;
@@ -89,39 +90,28 @@ for (const [year, months] of Object.entries(postsByYearMonth)) {
 // 全部默认展开，统一单行式（悬停展开摘要）
 const orderedYears = Object.keys(postsByYearMonth).sort().reverse();
 
-const allLabel = language.toLowerCase().startsWith('zh') ? '全部文章' : 'All posts';
-const filterTitle = language.toLowerCase().startsWith('zh') ? '归档' : 'Archives';
-const emptyLabel = language.toLowerCase().startsWith('zh') ? '当前筛选下暂无文章' : 'No posts match this filter';
-const backLabel = language.toLowerCase().startsWith('zh') ? '← 返回' : '← Back';
-const minLabel = language.toLowerCase().startsWith('zh') ? '分钟' : 'min';
-const postsLabel = language.toLowerCase().startsWith('zh') ? '篇' : 'posts';
-const collapseHint = language.toLowerCase().startsWith('zh') ? '点击折叠/展开' : 'Click to fold/unfold';
-const expandAllLabel = language.toLowerCase().startsWith('zh') ? '全部展开' : 'Expand all';
-const collapseAllLabel = language.toLowerCase().startsWith('zh') ? '全部收起' : 'Collapse all';
+const allLabel = isChinese ? '全部文章' : 'All posts';
+const filterTitle = isChinese ? '归档' : 'Archives';
+const emptyLabel = isChinese ? '当前筛选下暂无文章' : 'No posts match this filter';
+const backLabel = isChinese ? '← 返回' : '← Back';
+const minLabel = isChinese ? '分钟' : 'min';
+const postsLabel = isChinese ? '篇' : 'posts';
+const collapseHint = isChinese ? '点击折叠/展开' : 'Click to fold/unfold';
+const expandAllLabel = isChinese ? '全部展开' : 'Expand all';
+const collapseAllLabel = isChinese ? '全部收起' : 'Collapse all';
 
-const serializedTopLevelCategories = JSON.stringify(topLevelCategories);
-const serializedSubcategoriesByRoot = JSON.stringify(
-  Object.fromEntries(
-    Object.entries(subcategoriesByRoot).map(([k, v]) => [k, [...v]])
-  )
-);
-const categoryParentMap = Object.fromEntries(
-  Object.entries(subcategoriesByRoot).flatMap(([parent, children]) =>
-    [...children].map((child) => [child, parent])
-  )
-);
-const serializedCategoryParents = JSON.stringify(categoryParentMap);
-const serializedCategoryDisplayNames = JSON.stringify(
-  Object.fromEntries(Object.keys(categoriesMap).map((category) => [category.toLowerCase(), category]))
-);
-const serializedCategoryCounts = JSON.stringify(
-  Object.fromEntries(
-    Object.entries(categoriesMap).map(([k, v]) => [k, v.length])
-  )
-);
+// 构建时统一查找键，客户端只解析一次。
+const archiveData = JSON.stringify({
+  topLevelCategories,
+  children: Object.fromEntries(Object.entries(subcategoriesByRoot).map(([name, items]) => [name.toLowerCase(), [...items]])),
+  parents: Object.fromEntries(Object.entries(subcategoriesByRoot).flatMap(([parent, items]) =>
+    [...items].map(child => [child.toLowerCase(), parent]))),
+  names: Object.fromEntries(Object.keys(categoriesMap).map(name => [name.toLowerCase(), name])),
+  counts: Object.fromEntries(Object.entries(categoriesMap).map(([name, items]) => [name, items.length])),
+});
 ---
 
-<div class="archive-explorer grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,1fr)]" data-initial-category={initialCategory.toLowerCase()} data-top-level-categories={serializedTopLevelCategories} data-subcategories-by-root={serializedSubcategoriesByRoot} data-category-parents={serializedCategoryParents} data-category-display-names={serializedCategoryDisplayNames} data-category-counts={serializedCategoryCounts} data-lang={language}>
+<div class="archive-explorer grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,1fr)]" data-initial-category={initialCategory.toLowerCase()} data-archive-data={archiveData} data-lang={language}>
   <section class="min-w-0 space-y-8">
     <div class="archive-explorer__toolbar">
       <button
@@ -150,7 +140,7 @@ const serializedCategoryCounts = JSON.stringify(
           <span class="archive-explorer__year-count text-sm font-normal text-[var(--text-color)]/55">{yearPostCounts[year]} {postsLabel}</span>
         </button>
 
-        <div class="archive-explorer__year-content space-y-4" data-archive-year-content>
+        <div class="archive-fold" data-archive-year-content><div class="space-y-4">
           {Object.keys(postsByYearMonth[year]).sort().reverse().map((monthKey) => {
             const monthData = postsByYearMonth[year][monthKey];
             return (
@@ -167,15 +157,16 @@ const serializedCategoryCounts = JSON.stringify(
                   <span class="archive-explorer__month-count text-xs font-normal text-[var(--text-color)]/45">{monthData.posts.length} {postsLabel}</span>
                 </button>
 
-                <div class="archive-explorer__month-content space-y-2" data-archive-month-content>
-                  {monthData.posts.map((post: BlogEntryWithLocaleStatus) => {
+                <div class="archive-fold" data-archive-month-content><div class="space-y-2">
+                  {monthData.posts.map((post: BlogEntry) => {
                     const postCategories = getPostCategories(post, language);
                     const postSummary = buildPostPreview(post.data.description || '', post.body || '', 80);
                     const shortSummary = truncateText(postSummary, 30);
-                    const readingMinutes = estimateReadingMinutes(post.body || '');
+                    const readingMinutes = readingStats(post.body).minutes;
                     return (
                       <a
-                        href={getRelativeLocaleUrl(language, `/blog/${post.id}`)}
+                        href={baseUrl(`/blog/${post.id}/`)}
+                        data-reading-styles={readingStyleHint(post.rendered)}
                         class="archive-explorer__post group block rounded-xl px-3 py-3 text-[var(--text-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--hover-bg-color)]"
                         data-archive-post
                         data-categories={postCategories.map((category) => category.toLowerCase()).join('||')}
@@ -196,9 +187,6 @@ const serializedCategoryCounts = JSON.stringify(
                           <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
                               <h3 class="archive-explorer__post-title truncate text-2xl font-medium tracking-[0.01em]" data-summary-short={shortSummary}>{post.data.title}</h3>
-                              {post.isFallback && (
-                                <span class="rounded border border-[var(--border-color)] bg-[var(--hover-bg-color)] px-1.5 py-0.5 text-xs text-[var(--text-color)]/70">fallback</span>
-                              )}
                             </div>
                             <div class="archive-explorer__post-summary-wrap">
                               <p class="archive-explorer__post-summary mt-2 text-sm text-[var(--text-color)]/65">{postSummary}</p>
@@ -219,11 +207,11 @@ const serializedCategoryCounts = JSON.stringify(
                       </a>
                     );
                   })}
-                </div>
+                </div></div>
               </section>
             );
           })}
-        </div>
+        </div></div>
       </section>
       );
     })}
@@ -242,7 +230,7 @@ const serializedCategoryCounts = JSON.stringify(
           <div class="archive-explorer__chips flex flex-wrap gap-2 lg:flex-col lg:items-stretch">
             <button type="button" class="archive-explorer__chip" data-filter-category="">
               <span>{allLabel}</span>
-              <span>{visiblePosts.length}</span>
+              <span>{posts.length}</span>
             </button>
             {topLevelCategories.map((category) => (
               <button type="button" class="archive-explorer__chip archive-explorer__root-chip" data-root-category={category.toLowerCase()}>
@@ -287,15 +275,13 @@ const serializedCategoryCounts = JSON.stringify(
       const STAGGER_STEP = 22;
       const MOVE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
       const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const ownerId = root.dataset.motionOwner || `archive-${Math.random().toString(36).slice(2)}`;
-      root.dataset.motionOwner = ownerId;
 
-      const buttons = [...root.querySelectorAll('[data-filter-category]')];
-      const rootChips = [...root.querySelectorAll('[data-root-category]')];
-      const posts = [...root.querySelectorAll('[data-archive-post]')];
+      const buttons = [...root.querySelectorAll<HTMLElement>('[data-filter-category]')];
+      const rootChips = [...root.querySelectorAll<HTMLElement>('[data-root-category]')];
+      const posts = [...root.querySelectorAll<HTMLElement>('[data-archive-post]')];
       const years = [...root.querySelectorAll<HTMLElement>('[data-archive-year]')];
       const months = [...root.querySelectorAll<HTMLElement>('[data-archive-month]')];
-      const emptyState = root.querySelector('[data-archive-empty]');
+      const emptyState = root.querySelector<HTMLElement>('[data-archive-empty]')!;
       const topView = root.querySelector<HTMLElement>('.archive-explorer__top-view');
       const subView = root.querySelector<HTMLElement>('.archive-explorer__sub-view');
       const viewContainer = root.querySelector<HTMLElement>('.archive-explorer__view-container');
@@ -307,36 +293,16 @@ const serializedCategoryCounts = JSON.stringify(
         .filter(Boolean);
       const selectedCategories = new Set<string>();
 
-      const topLevelCategoriesList: string[] = (() => {
-        try { return JSON.parse(root.dataset.topLevelCategories || '[]'); }
-        catch { return []; }
-      })();
-      // .astro 的 script 块里 `f<T>()` 会被 ESLint 解析器当成比较表达式，改用 as 断言标注类型
-      function normalizeKeyedRecord<T>(raw: Record<string, T>) {
-        return Object.fromEntries(Object.entries(raw || {}).map(([key, value]) => [key.toLowerCase(), value]));
-      }
-      const subcategoriesByRootData = normalizeKeyedRecord(
-        (() => {
-          try { return JSON.parse(root.dataset.subcategoriesByRoot || '{}') as Record<string, string[]>; }
-          catch { return {}; }
-        })()
-      );
-      const categoryParentsData = normalizeKeyedRecord(
-        (() => {
-          try { return JSON.parse(root.dataset.categoryParents || '{}') as Record<string, string>; }
-          catch { return {}; }
-        })()
-      );
-      const categoryDisplayNamesData = normalizeKeyedRecord(
-        (() => {
-          try { return JSON.parse(root.dataset.categoryDisplayNames || '{}') as Record<string, string>; }
-          catch { return {}; }
-        })()
-      );
-      const categoryCountsData = (() => {
-        try { return JSON.parse(root.dataset.categoryCounts || '{}'); }
-        catch { return {}; }
-      })();
+      const {
+        topLevelCategories: topLevelCategoriesList, children: subcategoriesByRootData,
+        parents: categoryParentsData, names: categoryDisplayNamesData, counts: categoryCountsData,
+      }: {
+        topLevelCategories: string[];
+        children: Record<string, string[]>;
+        parents: Record<string, string>;
+        names: Record<string, string>;
+        counts: Record<string, number>;
+      } = JSON.parse(root.dataset.archiveData!);
 
       const categoryDisplayName = (category: string) =>
         categoryDisplayNamesData[category.toLowerCase()] || category;
@@ -406,259 +372,93 @@ const serializedCategoryCounts = JSON.stringify(
         window.history.replaceState(window.history.state, '', url);
       };
 
-      /** 动画用到的幽灵占位节点，按实例 ownerId 清理，避免影响其他实例 */
-      const removeGhosts = () => {
-        document.querySelectorAll(`.archive-explorer__ghost[data-owner='${ownerId}']`).forEach((ghost) => {
-          ghost.remove();
-        });
-      };
+      // 固定的归档结构只遍历一次。仅移动标题和文章，避免年、月、文章三层位移叠加。
+      const rows = posts.map(post => ({
+        post,
+        categories: post.dataset.categories!.split('||'),
+        month: post.closest<HTMLElement>('[data-archive-month]')!,
+        year: post.closest<HTMLElement>('[data-archive-year]')!,
+      }));
+      const items = [...years, ...months, ...posts].map(section => ({
+        section,
+        target: section.querySelector<HTMLElement>('[data-archive-year-toggle], [data-archive-month-toggle]') ?? section,
+      }));
+      const motions = new Set<Animation>();
+      function clearMotions() {
+        for (const motion of motions) motion.cancel();
+        motions.clear();
+      }
 
-      const stopAnimations = (element: HTMLElement) => {
-        if (!(element instanceof HTMLElement)) return;
-        element.getAnimations().forEach((animation) => animation.cancel());
-        element.style.opacity = '';
-        element.style.transform = '';
-        element.style.filter = '';
-      };
+      function move(target: HTMLElement, frames: Keyframe[], duration: number, delay = 0, ghost = false) {
+        const motion = target.animate(frames, { duration, delay, easing: MOVE_EASING, fill: 'backwards' });
+        motions.add(motion);
+        motion.onfinish = motion.oncancel = () => {
+          motions.delete(motion);
+          if (ghost) target.remove();
+        };
+      }
 
-      const captureRects = (elements: HTMLElement[]) => {
-        const rectMap = new Map();
-        elements.forEach((element) => {
-          if (!(element instanceof HTMLElement) || element.hidden) return;
-          const rect = element.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) return;
-          rectMap.set(element, rect);
-        });
-        return rectMap;
-      };
+      function markChip(button: HTMLElement) {
+        const category = (button.dataset.filterCategory ?? button.dataset.rootCategory ?? '').trim().toLowerCase();
+        const active = String(category ? selectedCategories.has(category) : !selectedCategories.size);
+        button.dataset.active = active;
+        button.setAttribute('aria-pressed', active);
+      }
 
-      const createGhost = (sourceElement: HTMLElement, rect?: DOMRect) => {
-        if (prefersReducedMotion || !(sourceElement instanceof HTMLElement)) return;
-        const targetRect = rect || sourceElement.getBoundingClientRect();
-        if (targetRect.width <= 0 || targetRect.height <= 0) return;
-
-        const ghost = sourceElement.cloneNode(true);
-        if (!(ghost instanceof HTMLElement)) return;
-
-        ghost.classList.add('archive-explorer__ghost');
-        ghost.dataset.owner = ownerId;
-        ghost.setAttribute('aria-hidden', 'true');
-        ghost.style.left = `${targetRect.left}px`;
-        ghost.style.top = `${targetRect.top}px`;
-        ghost.style.width = `${targetRect.width}px`;
-        ghost.style.height = `${targetRect.height}px`;
-        document.body.appendChild(ghost);
-
-        ghost
-          .animate(
-            [
-              { opacity: 1, transform: 'translateY(0)', filter: 'blur(0)' },
-              { opacity: 0, transform: 'translateY(-8px)', filter: 'blur(0.8px)' },
-            ],
-            {
-              duration: FADE_DURATION,
-              easing: 'ease',
-              fill: 'both',
-            },
-          )
-          .finished.catch(() => {}).finally(() => {
-            ghost.remove();
-          });
-      };
-
-      const animateEnter = (element: HTMLElement, index = 0, offset = 10) => {
-        if (prefersReducedMotion || !(element instanceof HTMLElement)) return;
-        const delay = Math.min(index, 7) * STAGGER_STEP;
-
-        element
-          .animate(
-            [
-              { opacity: 0, transform: `translateY(${offset}px)`, filter: 'blur(0.6px)' },
-              { opacity: 1, transform: 'translateY(0)', filter: 'blur(0)' },
-            ],
-            {
-              duration: FADE_DURATION + 90,
-              delay,
-              easing: MOVE_EASING,
-              fill: 'both',
-            },
-          )
-          .finished.catch(() => {}).finally(() => {
-            element.style.opacity = '';
-            element.style.transform = '';
-            element.style.filter = '';
-          });
-      };
-
-      const playFlip = (elements: HTMLElement[], firstRects: Map<HTMLElement, DOMRect>) => {
-        if (prefersReducedMotion) return;
-
-        elements.forEach((element) => {
-          if (!(element instanceof HTMLElement) || element.hidden) return;
-          const firstRect = firstRects.get(element);
-          if (!firstRect) return;
-
-          const lastRect = element.getBoundingClientRect();
-          const deltaX = firstRect.left - lastRect.left;
-          const deltaY = firstRect.top - lastRect.top;
-
-          if (Math.abs(deltaX) < 0.5 && Math.abs(deltaY) < 0.5) return;
-
-          element.animate(
-            [
-              { transform: `translate(${deltaX}px, ${deltaY}px)` },
-              { transform: 'translate(0, 0)' },
-            ],
-            {
-              duration: FLIP_DURATION,
-              easing: MOVE_EASING,
-            },
-          );
-        });
-      };
-
-      const applyFilter = (activeCategories: string[], animate = true) => {
-        let visibleCount = 0;
-        const activeSet = new Set(activeCategories);
-
-        // 连续点选时先停掉上一次的入场/位移动画并清掉旧快照
-        [...years, ...months, ...posts].forEach((element) => {
-          if (element instanceof HTMLElement) {
-            element.getAnimations().forEach((animation) => animation.cancel());
-            stopAnimations(element);
+      function applyFilter(animate = true) {
+        const visible = new Set<HTMLElement>();
+        for (const { post, categories, month, year } of rows) {
+          if (!selectedCategories.size || categories.some(category => selectedCategories.has(category))) {
+            visible.add(post).add(month).add(year);
           }
-        });
-        removeGhosts();
-
-        const firstRects = captureRects([
-          ...years.filter((year): year is HTMLElement => year instanceof HTMLElement && !year.hidden),
-          ...months.filter((month): month is HTMLElement => month instanceof HTMLElement && !month.hidden),
-          ...posts.filter((post): post is HTMLElement => post instanceof HTMLElement && !post.hidden),
-        ]);
-
-        const nextPostVisibility = new Map();
-        const nextMonthVisibility = new Map();
-        const nextYearVisibility = new Map();
-        const enteringPosts: HTMLElement[] = [];
-        const exitingPosts: HTMLElement[] = [];
-        const enteringMonths: HTMLElement[] = [];
-        const exitingMonths: HTMLElement[] = [];
-        const enteringYears: HTMLElement[] = [];
-        const exitingYears: HTMLElement[] = [];
-
-        buttons.forEach((button) => {
-          if (!(button instanceof HTMLElement)) return;
-          const buttonCategory = (button.dataset.filterCategory || '').trim().toLowerCase();
-          const matched = buttonCategory ? activeSet.has(buttonCategory) : activeSet.size === 0;
-          button.dataset.active = matched ? 'true' : 'false';
-          button.setAttribute('aria-pressed', matched ? 'true' : 'false');
-        });
-
-        updateRootChipActiveStates();
-
-        posts.forEach((post) => {
-          if (!(post instanceof HTMLElement)) return;
-          stopAnimations(post);
-
-          const categories = (post.dataset.categories || '')
-            .split('||')
-            .map((value) => value.trim().toLowerCase())
-            .filter(Boolean);
-          const matched = activeSet.size === 0 || categories.some((category) => activeSet.has(category));
-          nextPostVisibility.set(post, matched);
-          if (matched && post.hidden) enteringPosts.push(post);
-          if (!matched && !post.hidden) exitingPosts.push(post);
-          if (matched) visibleCount += 1;
-        });
-
-        months.forEach((month) => {
-          if (!(month instanceof HTMLElement)) return;
-          stopAnimations(month);
-
-          const hasVisiblePost = [...month.querySelectorAll('[data-archive-post]')].some((post) => {
-            if (!(post instanceof HTMLElement)) return false;
-            return nextPostVisibility.get(post) === true;
-          });
-
-          nextMonthVisibility.set(month, hasVisiblePost);
-          if (hasVisiblePost && month.hidden) enteringMonths.push(month);
-          if (!hasVisiblePost && !month.hidden) exitingMonths.push(month);
-        });
-
-        years.forEach((year) => {
-          if (!(year instanceof HTMLElement)) return;
-          stopAnimations(year);
-
-          const yearMonths = [...year.querySelectorAll('[data-archive-month]')];
-          const hasVisibleMonth = yearMonths.some((month) => {
-            if (!(month instanceof HTMLElement)) return false;
-            return nextMonthVisibility.get(month) === true;
-          });
-
-          nextYearVisibility.set(year, hasVisibleMonth);
-          if (hasVisibleMonth && year.hidden) enteringYears.push(year);
-          if (!hasVisibleMonth && !year.hidden) exitingYears.push(year);
-        });
-
-        if (animate) {
-          removeGhosts();
-          exitingPosts.forEach((post) => {
-            createGhost(post);
-          });
-          exitingMonths.forEach((month) => {
-            const monthHeader = month.querySelector('.archive-explorer__month-header');
-            if (monthHeader instanceof HTMLElement) {
-              createGhost(monthHeader);
-            }
-          });
-          exitingYears.forEach((year) => {
-            const yearHeader = year.querySelector('.archive-explorer__year-header');
-            if (yearHeader instanceof HTMLElement) {
-              createGhost(yearHeader);
-            }
-          });
         }
 
-        posts.forEach((post) => {
-          if (!(post instanceof HTMLElement)) return;
-          post.hidden = !(nextPostVisibility.get(post) === true);
-        });
+        // 先读当前动画中的位置，再统一更新布局。初始渲染和减少动效模式不做测量。
+        const motion = animate && !prefersReducedMotion;
+        const before = new Map<HTMLElement, DOMRect>();
+        const onScreen = (rect: DOMRect) => rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+        if (motion) {
+          for (const { section, target } of items) {
+            if (!section.hidden && !target.closest("[inert]")) before.set(target, target.getBoundingClientRect());
+          }
+        }
+        clearMotions();
+        buttons.forEach(markChip);
+        rootChips.forEach(markChip);
+        for (const { section } of items) section.hidden = !visible.has(section);
+        emptyState.hidden = visible.size > 0;
+        if (!motion) return;
 
-        months.forEach((month) => {
-          if (!(month instanceof HTMLElement)) return;
-          month.hidden = !(nextMonthVisibility.get(month) === true);
-        });
-
-        years.forEach((year) => {
-          if (!(year instanceof HTMLElement)) return;
-          year.hidden = !(nextYearVisibility.get(year) === true);
-        });
-
-        if (emptyState instanceof HTMLElement) {
-          emptyState.hidden = visibleCount > 0;
+        const after = new Map<HTMLElement, DOMRect>();
+        for (const { section, target } of items) {
+          if (!section.hidden && !target.closest("[inert]")) after.set(target, target.getBoundingClientRect());
         }
 
-        if (animate) {
-          const visibleElements = [
-            ...years.filter((year): year is HTMLElement => year instanceof HTMLElement && !year.hidden),
-            ...months.filter((month): month is HTMLElement => month instanceof HTMLElement && !month.hidden),
-            ...posts.filter((post): post is HTMLElement => post instanceof HTMLElement && !post.hidden),
-          ] as HTMLElement[];
-          playFlip(visibleElements as HTMLElement[], firstRects);
-
-          enteringYears.forEach((year, index) => {
-            animateEnter(year, index, 8);
-          });
-
-          enteringMonths.forEach((month, index) => {
-            animateEnter(month, index, 8);
-          });
-
-          enteringPosts.forEach((post, index) => {
-            animateEnter(post, index, 10);
-          });
+        let entering = 0;
+        for (const { target } of items) {
+          const from = before.get(target);
+          const to = after.get(target);
+          if (!(from && onScreen(from)) && !(to && onScreen(to))) continue;
+          if (from && !to) {
+            const ghost = target.cloneNode(true) as HTMLElement;
+            ghost.hidden = false;
+            ghost.inert = true;
+            ghost.classList.add('archive-explorer__ghost');
+            Object.assign(ghost.style, {
+              left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px',
+            });
+            document.body.append(ghost);
+            move(ghost, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-8px)' }], FADE_DURATION, 0, true);
+          } else if (from && to) {
+            const x = from.left - to.left, y = from.top - to.top;
+            if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) continue;
+            move(target, [{ transform: 'translate(' + x + 'px,' + y + 'px)' }, { transform: 'none' }], FLIP_DURATION);
+          } else {
+            move(target, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+              FADE_DURATION + 90, Math.min(entering++, 7) * STAGGER_STEP);
+          }
         }
-      };
+      }
 
       const setSelectedCategories = (nextCategories: string[], animate = true, syncUrl = true) => {
         selectedCategories.clear();
@@ -669,7 +469,7 @@ const serializedCategoryCounts = JSON.stringify(
           }
         });
 
-        applyFilter([...selectedCategories] as string[], animate);
+        applyFilter(animate);
         if (syncUrl) {
           syncUrlCategories();
         }
@@ -700,7 +500,7 @@ const serializedCategoryCounts = JSON.stringify(
           selectedCategories.add(normalized);
         }
 
-        applyFilter([...selectedCategories] as string[], true);
+        applyFilter(true);
         syncUrlCategories();
         updateSubcategoryActiveStates();
       };
@@ -727,7 +527,6 @@ const serializedCategoryCounts = JSON.stringify(
           const currentCount = categoryCountsData[currentCategory] || 0;
           currentBtn.innerHTML = `<span>全部（${currentCategory}）</span><span>${currentCount}</span>`;
           currentBtn.addEventListener('click', () => {
-            if (!(currentBtn instanceof HTMLElement)) return;
             toggleCategory(currentBtn.dataset.filterCategory || '');
           });
           container.appendChild(currentBtn);
@@ -752,7 +551,6 @@ const serializedCategoryCounts = JSON.stringify(
             btn.dataset.drillCategory = subcategory;
             btn.innerHTML = `<span>${subcategory} ›</span><span>${count}</span>`;
             btn.addEventListener('click', () => {
-              if (!(btn instanceof HTMLElement)) return;
               const child = btn.dataset.drillCategory || '';
               if (child) enterSubView([...path, child], true);
             });
@@ -760,7 +558,6 @@ const serializedCategoryCounts = JSON.stringify(
             btn.dataset.filterCategory = subcategory.toLowerCase();
             btn.innerHTML = `<span>${subcategory}</span><span>${count}</span>`;
             btn.addEventListener('click', () => {
-              if (!(btn instanceof HTMLElement)) return;
               toggleCategory(btn.dataset.filterCategory || '');
             });
           }
@@ -770,28 +567,9 @@ const serializedCategoryCounts = JSON.stringify(
       };
 
       const updateSubcategoryActiveStates = () => {
-        const container = getLayerChips(currentSubLayer);
-        if (!container) return;
-        container.querySelectorAll('[data-filter-category]').forEach((btn) => {
-          if (!(btn instanceof HTMLElement)) return;
-          const category = (btn.dataset.filterCategory || '').trim().toLowerCase();
-          const matched = category ? selectedCategories.has(category) : selectedCategories.size === 0;
-          btn.dataset.active = matched ? 'true' : 'false';
-          btn.setAttribute('aria-pressed', matched ? 'true' : 'false');
-        });
+        getLayerChips(currentSubLayer)?.querySelectorAll<HTMLElement>('[data-filter-category]').forEach(markChip);
       };
 
-      const updateRootChipActiveStates = () => {
-        rootChips.forEach((chip) => {
-          if (!(chip instanceof HTMLElement)) return;
-          const cat = (chip.dataset.rootCategory || '').trim().toLowerCase();
-          const matched = cat ? selectedCategories.has(cat) : selectedCategories.size === 0;
-          chip.dataset.active = matched ? 'true' : 'false';
-          chip.setAttribute('aria-pressed', matched ? 'true' : 'false');
-        });
-      };
-
-      let viewSwitchToken = 0;
       let activeViewSwitch: { from: HTMLElement; to: HTMLElement; anims: Animation[] } | null = null;
 
       const resetViewInlineStyles = (view: HTMLElement) => {
@@ -801,12 +579,10 @@ const serializedCategoryCounts = JSON.stringify(
         view.style.right = '';
         view.style.top = '';
         view.style.visibility = '';
-        view.getAnimations().forEach((animation) => animation.cancel());
       };
 
       // 中断进行中的视图过渡，回到「新视图激活、旧视图隐藏」的确定态，避免动画叠加错乱
       const cancelViewSwitch = () => {
-        viewSwitchToken += 1;
         const current = activeViewSwitch;
         activeViewSwitch = null;
         if (!current) return;
@@ -818,7 +594,6 @@ const serializedCategoryCounts = JSON.stringify(
         resetViewInlineStyles(current.to);
 
         if (viewContainer) {
-          viewContainer.getAnimations().forEach((animation) => animation.cancel());
           viewContainer.style.height = '';
           viewContainer.style.overflow = '';
         }
@@ -835,7 +610,6 @@ const serializedCategoryCounts = JSON.stringify(
         }
 
         cancelViewSwitch();
-        const token = ++viewSwitchToken;
 
         // 预量目标视图高度（隐形渲染一帧，容器高度平滑过渡而不硬跳）
         const fromHeight = fromView.offsetHeight;
@@ -892,26 +666,9 @@ const serializedCategoryCounts = JSON.stringify(
           anims: [outAnim, inAnim, ...(heightAnim ? [heightAnim] : [])],
         };
 
-        Promise.all([
-          outAnim.finished.catch(() => {}),
-          inAnim.finished.catch(() => {}),
-          heightAnim ? heightAnim.finished.catch(() => {}) : Promise.resolve(),
-        ]).then(() => {
-          if (token !== viewSwitchToken) return;
-          activeViewSwitch = null;
-
-          fromView.dataset.viewState = 'inactive';
-          outAnim.cancel();
-          inAnim.cancel();
-          heightAnim?.cancel();
-
-          resetViewInlineStyles(fromView);
-          resetViewInlineStyles(toView);
-
-          if (viewContainer) {
-            viewContainer.style.height = '';
-            viewContainer.style.overflow = '';
-          }
+        const current = activeViewSwitch;
+        Promise.allSettled(current.anims.map(animation => animation.finished)).then(() => {
+          if (activeViewSwitch === current) cancelViewSwitch();
         });
       };
 
@@ -1014,7 +771,6 @@ const serializedCategoryCounts = JSON.stringify(
 
       rootChips.forEach((chip) => {
         chip.addEventListener('click', () => {
-          if (!(chip instanceof HTMLElement)) return;
           const rootCategory = chip.dataset.rootCategory || '';
           if (!rootCategory) return;
 
@@ -1029,7 +785,7 @@ const serializedCategoryCounts = JSON.stringify(
               selectedCategories.clear();
               selectedCategories.add(rootCategory);
             }
-            applyFilter([...selectedCategories] as string[], true);
+            applyFilter(true);
             syncUrlCategories();
             updateSubcategoryActiveStates();
           }
@@ -1042,16 +798,14 @@ const serializedCategoryCounts = JSON.stringify(
 
       buttons.forEach((button) => {
         button.addEventListener('click', () => {
-          if (!(button instanceof HTMLElement)) return;
           toggleCategory(button.dataset.filterCategory || '');
         });
       });
 
       // ===== 折叠状态：本地存储 + 状态助手 =====
       const FOLD_STORAGE_KEY = 'archive-fold-v2';
-      const toggleAllBtn = root.querySelector('[data-archive-toggle-all]') as HTMLElement | null;
-      const labelExpand = toggleAllBtn?.dataset.labelExpand || 'Expand all';
-      const labelCollapse = toggleAllBtn?.dataset.labelCollapse || 'Collapse all';
+      const toggleAllBtn = root.querySelector<HTMLElement>('[data-archive-toggle-all]')!;
+      const { labelExpand, labelCollapse } = toggleAllBtn.dataset;
 
       const foldStorage: { years: Record<string, boolean>; months: Record<string, boolean> } = (() => {
         try {
@@ -1085,38 +839,16 @@ const serializedCategoryCounts = JSON.stringify(
       };
 
       const setCollapsed = (section: HTMLElement, collapsed: boolean, animate: boolean) => {
-        const year = section.hasAttribute('data-archive-year');
-        const prefix = year ? 'data-archive-year' : 'data-archive-month';
-        const toggle = section.querySelector(`[${prefix}-toggle]`);
-        const content = section.querySelector<HTMLElement>(`[${prefix}-content]`);
-        if (!toggle || !content) return;
-
-        const changed = section.dataset.collapsed !== String(collapsed);
+        const toggle = section.querySelector('[data-archive-year-toggle], [data-archive-month-toggle]')!;
+        const content = section.querySelector<HTMLElement>('.archive-fold')!;
+        content.classList.toggle('archive-fold--animated', animate && !prefersReducedMotion);
+        content.inert = collapsed;
         section.dataset.collapsed = String(collapsed);
         toggle.setAttribute('aria-expanded', String(!collapsed));
-        content.getAnimations().forEach(animation => animation.cancel());
-        const hidden = 'archive-explorer__hidden';
-        if (!changed || !animate || prefersReducedMotion) {
-          content.classList.toggle(hidden, collapsed);
-          return;
-        }
-
-        content.classList.remove(hidden);
-        const frames = year
-          ? [{ opacity: 0, maxHeight: '0px' }, { opacity: 1, maxHeight: content.scrollHeight + 'px' }]
-          : [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'translateY(0)' }];
-        const animation = content.animate(frames, {
-          direction: collapsed ? 'reverse' : 'normal',
-          duration: year ? 280 : 200,
-          easing: 'ease',
-        });
-        animation.onfinish = () => {
-          if (section.dataset.collapsed === 'true') content.classList.add(hidden);
-        };
       };
 
       const updateToggleAllLabel = () => {
-        if (toggleAllBtn) toggleAllBtn.textContent = anyCollapsed() ? labelExpand : labelCollapse;
+        toggleAllBtn.textContent = anyCollapsed() ? labelExpand! : labelCollapse!;
       };
 
       restoreFromUrl();
@@ -1126,8 +858,7 @@ const serializedCategoryCounts = JSON.stringify(
         if (typeof saved === 'boolean') setCollapsed(section, saved, false);
 
         const toggle = section.querySelector<HTMLElement>('[data-archive-year-toggle], [data-archive-month-toggle]');
-        if (!toggle || toggle.dataset.bound) continue;
-        toggle.dataset.bound = 'true';
+        if (!toggle) continue;
         toggle.addEventListener('click', () => {
           setCollapsed(section, section.dataset.collapsed !== 'true', true);
           saveFoldState();
@@ -1136,38 +867,20 @@ const serializedCategoryCounts = JSON.stringify(
       }
 
       // 兜底：筛选/折叠后若没有「可见且可达（自身与所属年份均展开）」的月份，自动展开第一个可见月份
-      const hasReachableMonth = () =>
-        months.some((month) => {
-          if (!(month instanceof HTMLElement) || month.hidden) return false;
-          if (month.dataset.collapsed !== 'false') return false;
-          const yearSection = month.closest('[data-archive-year]');
-          return (
-            yearSection instanceof HTMLElement &&
-            !yearSection.hidden &&
-            yearSection.dataset.collapsed === 'false'
-          );
-        });
-
-      if (!hasReachableMonth()) {
-        const firstVisible = months.find((month) => month instanceof HTMLElement && !month.hidden);
-        if (firstVisible instanceof HTMLElement) {
-          const yearSection = firstVisible.closest('[data-archive-year]');
-          if (yearSection instanceof HTMLElement && yearSection.dataset.collapsed === 'true') {
-            setCollapsed(yearSection, false, false);
-          }
-          setCollapsed(firstVisible, false, false);
-        }
+      const visibleMonths = months.filter(month => !month.hidden);
+      if (visibleMonths.length && visibleMonths.every(month => month.closest('[data-collapsed="true"]'))) {
+        const first = visibleMonths[0];
+        setCollapsed(first.closest<HTMLElement>('[data-archive-year]')!, false, false);
+        setCollapsed(first, false, false);
       }
 
       // 全局展开/收起
-      if (toggleAllBtn) {
-        toggleAllBtn.addEventListener('click', () => {
-          const collapse = !anyCollapsed();
-          for (const section of sections) setCollapsed(section, collapse, true);
-          saveFoldState();
-          updateToggleAllLabel();
-        });
-      }
+      toggleAllBtn.addEventListener('click', () => {
+        const collapse = !anyCollapsed();
+        for (const section of sections) setCollapsed(section, collapse, true);
+        saveFoldState();
+        updateToggleAllLabel();
+      });
 
       updateToggleAllLabel();
 
@@ -1181,6 +894,8 @@ const serializedCategoryCounts = JSON.stringify(
       window.addEventListener('popstate', handlePopState);
       archiveCleanups.set(root, () => {
         window.removeEventListener('popstate', handlePopState);
+        clearMotions();
+        cancelViewSwitch();
         delete root.dataset.bound;
       });
     });
@@ -1527,13 +1242,24 @@ const serializedCategoryCounts = JSON.stringify(
     transform: rotate(-90deg);
   }
 
-  .archive-explorer__year[data-collapsed='true'] .archive-explorer__year-content,
-  .archive-explorer__month[data-collapsed='true'] .archive-explorer__month-content {
-    display: none;
+  /* 原生网格过渡可在连续点击时直接反向，无需逐项读取 scrollHeight。 */
+  .archive-fold {
+    display: grid;
+    grid-template-rows: 1fr;
   }
 
-  .archive-explorer__hidden {
-    display: none !important;
+  .archive-fold > div {
+    min-height: 0;
+    overflow: clip;
+  }
+
+  .archive-fold--animated {
+    transition: grid-template-rows 240ms ease, opacity 180ms ease;
+  }
+
+  .archive-fold[inert] {
+    grid-template-rows: 0fr;
+    opacity: 0;
   }
 
   /* 工具条：全局展开/收起 */

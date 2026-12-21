@@ -51,7 +51,7 @@ import headerContact from "@/data/header-contact";
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
       <span>评论</span>
     </button>
-    <button type="button" class="mobile-fab-item" data-fab-action="top" title="回到顶部">
+    <button type="button" class="mobile-fab-item" data-fab-action="top" title="回到顶部" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
       <span>回顶</span>
     </button>
@@ -68,8 +68,9 @@ import headerContact from "@/data/header-contact";
 
 <script>
 import { getTocHeadings, scrollToTocHeading, activeTocId } from "../../utils/post-toc";
+import { onPageScroll } from "../../utils/scroll";
 
-import { onPageLifecycle, pageSignal } from '../../utils/page-lifecycle';
+import { onPageScoped, pageSignal } from '../../utils/page-lifecycle';
 
 /**
  * 移动端浮动快捷按钮：展开/收起快捷操作，按页面元素决定「目录 / 返回 / 评论」是否显示，
@@ -80,28 +81,24 @@ function initMobileFab() {
   const trigger = document.getElementById('mobile-fab-trigger');
   if (!(fab instanceof HTMLElement) || !(trigger instanceof HTMLButtonElement)) return;
 
-  // 同一页面重复初始化时跳过，避免 fab click 监听器累积导致目录点击后被立即反向关闭
-  if (fab.dataset.mobileFabBound === 'true') return;
-  fab.dataset.mobileFabBound = 'true';
   const signal = pageSignal();
 
   // 博文页才有的条目：按页面内实际元素决定是否显示
   const setVisible = (action: string, visible: boolean) => {
     const item = fab.querySelector(`[data-fab-action="${action}"]`);
-    if (item instanceof HTMLElement) item.hidden = !visible;
+    if (item instanceof HTMLElement && item.hidden === visible) item.hidden = !visible;
   };
 
   // 目录：直接读取文章内的 h2/h3 标题，构建 MobileFab 自有的目录面板
   const tocPanel = document.getElementById('mobile-fab-toc');
   const tocList = document.getElementById('mobile-fab-toc-list');
   const tocClose = document.getElementById('mobile-fab-toc-close');
-  let tocHeadings = [];
+  const tocHeadings = getTocHeadings();
+  const buttons = new Map<string, HTMLButtonElement>();
 
   const buildToc = () => {
-    if (!(tocList instanceof HTMLElement)) return [];
-    const headings = getTocHeadings();
-    tocList.innerHTML = '';
-    headings.forEach((heading) => {
+    if (!tocList || buttons.size) return;
+    tocHeadings.forEach((heading) => {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -113,22 +110,36 @@ function initMobileFab() {
         setTocOpen(false);
         setOpen(false);
       });
+      buttons.set(heading.id, btn);
       li.appendChild(btn);
       tocList.appendChild(li);
     });
-    return headings;
   };
+
+  let activeButton: HTMLButtonElement | undefined;
+  function updateActiveToc() {
+    const next = buttons.get(activeTocId(tocHeadings, 24));
+    if (next === activeButton) return;
+    activeButton?.classList.remove('is-active');
+    activeButton?.removeAttribute('aria-current');
+    next?.classList.add('is-active');
+    next?.setAttribute('aria-current', 'location');
+    activeButton = next;
+  }
 
   const setTocOpen = (open: boolean) => {
     if (!(tocPanel instanceof HTMLElement)) return;
     const restoreFocus = !open && tocPanel.contains(document.activeElement);
     tocPanel.inert = !open;
     tocPanel.classList.toggle('is-open', open);
-    if (open) tocClose?.focus({ preventScroll: true });
-    else if (restoreFocus) trigger.focus({ preventScroll: true });
+    if (open) {
+      buildToc();
+      updateActiveToc();
+      tocClose?.focus({ preventScroll: true });
+    } else if (restoreFocus) trigger.focus({ preventScroll: true });
   };
 
-  tocHeadings = buildToc();
+  // 目录内容首次打开面板时再生成，减少换页时的 DOM 构建与排版。
   setVisible('toc', tocHeadings.length > 0);
   setVisible('back', Boolean(document.getElementById('post-back-button')));
   setVisible('comment', Boolean(document.getElementById('post-comment-button')));
@@ -213,39 +224,25 @@ function initMobileFab() {
 
   // 阅读进度环
   const progress = document.getElementById('mobile-fab-progress');
-  let lastActiveId = '';
-  const updateProgress = () => {
-    if (!(progress instanceof SVGCircleElement)) return;
-    const doc = document.documentElement;
-    const max = doc.scrollHeight - window.innerHeight;
-    const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-    const circumference = 2 * Math.PI * 20;
-    progress.style.strokeDasharray = `${circumference * ratio} ${circumference}`;
-
-    // 回顶只在离开首屏且页面可滚时可用
-    setVisible('top', max > 24 && window.scrollY > 120);
-
-    // 目录当前章节与桌面侧栏共用标题数据
-    if (tocList instanceof HTMLElement && tocHeadings.length > 0) {
-      const activeId = activeTocId(tocHeadings, 24);
-      if (activeId === lastActiveId) return;
-      lastActiveId = activeId;
-      (tocList.querySelectorAll('[data-toc-target]') as NodeListOf<HTMLElement>).forEach((btn) => {
-        const isActive = btn.dataset.tocTarget === activeId;
-        btn.classList.toggle('is-active', isActive);
-        if (isActive) btn.setAttribute('aria-current', 'location');
-        else btn.removeAttribute('aria-current');
-      });
+  const mobile = window.matchMedia('(max-width: 767px)');
+  let lastRatio = 0;
+  const top = fab.querySelector<HTMLElement>('[data-fab-action="top"]');
+  onPageScroll(({ y, max, ratio }) => {
+    if (!mobile.matches || !(progress instanceof SVGCircleElement)) return;
+    if (tocPanel?.classList.contains('is-open')) updateActiveToc();
+    if (ratio !== lastRatio) {
+      lastRatio = ratio;
+      const circumference = 2 * Math.PI * 20;
+      progress.style.strokeDasharray = `${circumference * ratio} ${circumference}`;
     }
-  };
-
-  window.addEventListener('scroll', updateProgress, { passive: true, signal });
-  updateProgress();
+    const show = max > 24 && y > 120;
+    if (top && top.hidden === show) top.hidden = !show;
+  });
 
   setOpen(false);
 }
 
-onPageLifecycle(initMobileFab);
+onPageScoped(initMobileFab);
 </script>
 
 <style>

@@ -1,21 +1,22 @@
 ---
 import MainPageLayout from '@layouts/MainPageLayout.astro';
 import Cover from '@components/Cover.astro';
-import PostPage from '@components/PostPage.astro';
+import PostCard from '@components/PostCard.astro';
+import { getPostCategories } from '@utils/blog-taxonomy';
+import { resolveCoverImage } from '@utils/cover-image-api';
 import Navi from '@components/control/Navi.astro';
 
 import { getBlogEntrySort } from '@utils/content-utils'
 import { siteConfig } from '@/config';
 import type { GetStaticPaths } from 'astro';
-import { getRelativeLocaleUrl } from '@utils/url-utils';
+import { baseUrl } from '@utils/url-utils';
 
-import i18nit from '@i18n/translation'
+import t from '@i18n/language/zh-cn'
 import homeCoverSignatures from '@/data/home-cover';
 
 // 所有分页数据都在 "page" 参数中传递
-const { page } = Astro.props;
+const { page } = Astro.props as { page: import('astro').Page<import('astro:content').CollectionEntry<'blog'>> };
 const currentLang = 'zh-cn';
-const t = i18nit(currentLang);
 export const getStaticPaths = (async ({ paginate }) =>
   paginate(await getBlogEntrySort(), { pageSize: siteConfig.pageSize })
 ) satisfies GetStaticPaths;
@@ -23,6 +24,10 @@ export const getStaticPaths = (async ({ paginate }) =>
 // 浏览器标签只显示站点标语，不再带站点名前缀（截图中的旧标签过长）
 const pageTitle = '记录探索、创造与日常';
 const allEntries = await getBlogEntrySort();
+const cards = await Promise.all(page.data.map(async (entry) => {
+  const categories = getPostCategories(entry, currentLang);
+  return { entry, categories, cover: await resolveCoverImage(entry, categories) };
+}));
 const latestUpdatedEntry = allEntries.reduce((latest, current) => {
   if (!current.data.updatedDate) return latest;
   if (!latest) return current;
@@ -32,7 +37,7 @@ const latestUpdatedEntry = allEntries.reduce((latest, current) => {
 const updateNotice = latestUpdatedEntry && latestUpdatedEntry.data.updatedDate
   ? {
       title: latestUpdatedEntry.data.title,
-      url: getRelativeLocaleUrl(currentLang, `/blog/${latestUpdatedEntry.id}`),
+      url: baseUrl(`/blog/${latestUpdatedEntry.id}/`),
       version: `${latestUpdatedEntry.id}::${latestUpdatedEntry.data.updatedDate.toISOString()}`,
     }
   : null;
@@ -40,7 +45,11 @@ const updateNotice = latestUpdatedEntry && latestUpdatedEntry.data.updatedDate
 ---
 
 <MainPageLayout title={pageTitle} lang={currentLang} updateNotice={updateNotice}>
-  <Cover title={t("cover.title.home")} subTitle={t("cover.subTitle.home")} signatures={homeCoverSignatures} />
-    <PostPage page={page} />
-    <Navi page={page} />
+  <Cover title={t.cover.title.home} subTitle={t.cover.subTitle.home} signatures={homeCoverSignatures} />
+  <section data-post-list class="post-list-shell relative">
+    <div data-post-list-content class="post-list-content">
+      {cards.map((card, index) => <PostCard {...card} index={index} />)}
+    </div>
+  </section>
+  <Navi page={page} />
 </MainPageLayout>

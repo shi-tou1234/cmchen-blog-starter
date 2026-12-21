@@ -1,11 +1,10 @@
 ---
-import i18nit from "@i18n/translation";
+import t from '@i18n/language/zh-cn';
 import { getBlogEntrySort } from "@utils/content-utils";
 import { buildCategoriesMap } from "@utils/blog-taxonomy";
 import { PRESS } from "@utils/press";
 import "../../styles/motion.css";
 
-const t = i18nit('zh-cn');
 const posts = await getBlogEntrySort();
 const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) => a.localeCompare(b, 'zh-CN'));
 ---
@@ -14,7 +13,7 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
 
   <div class="search-modal-shell fixed inset-0 flex items-start justify-center p-4 pt-[25vh]">
     <div class="search-modal-content bg-[var(--bg-color)] rounded-xl shadow-xl w-full max-w-2xl border border-[var(--border-color)] overflow-hidden flex flex-col max-h-[40vh]">
-      <h2 id="search-dialog-title" class="sr-only">{t("search.placeholder")}</h2>
+      <h2 id="search-dialog-title" class="sr-only">{t.search.placeholder}</h2>
       <div class="flex items-center p-4 border-b border-[var(--border-color)]">
         <div class="search-modal-input-wrap relative flex items-center flex-1">
           <svg class="search-modal-icon absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--cover-subtitle-color)] transition-colors duration-300 pointer-events-none z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -24,7 +23,7 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
             type="text"
             id="search-input"
             aria-label="搜索文章"
-            placeholder={t("search.placeholder")+"..."}
+            placeholder={t.search.placeholder+"..."}
             class="search-modal-input w-full bg-transparent border border-[var(--border-color)] rounded-full py-3 pl-10 pr-4 text-[var(--text-color)] outline-none transition-all duration-300"
             autocomplete="off"
             enterkeyhint="search"
@@ -50,19 +49,13 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
         <p id="search-feedback" class="sr-only" role="status"></p>
         <div id="search-results">
           <div class="p-8 text-center text-[var(--cover-subtitle-color)]">
-            <p>{t("search.placeholder")}</p>
+            <p>{t.search.placeholder}</p>
           </div>
         </div>
       </div>
     </div>
   </div>
 </div>
-
-<script>
-  /** 搜索弹窗挂载组件：引入 search-modal 脚本（提供 __openSearchModal 入口）并承载弹窗样式 */
-  import '@utils/search-modal';
-</script>
-
 
 <style>
   /* 可见性由 controller 统一管：hidden 属性 + is-open 类。

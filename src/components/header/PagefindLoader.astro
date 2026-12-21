@@ -5,8 +5,7 @@ import { baseUrl } from "@utils/url-utils"
 {import.meta.env.PROD && 
 <script is:inline define:vars={{ scriptUrl: baseUrl('/pagefind/pagefind.js') }}>
 // 按需加载 pagefind：由搜索入口在用户首次打开搜索面板时调用。
-// 返回 Promise<boolean>（true = 可用）：搜索逻辑靠它等索引就绪，
-// 否则首次搜索会落在"还没加载完"的窗口里，看起来像搜不出来。
+// init 让元数据和 WASM 在输入期间加载，search 自身会等待索引就绪。
 window.__loadPagefindNow = function() {
   if (window.__pagefindReadyPromise) return window.__pagefindReadyPromise;
 
@@ -15,6 +14,7 @@ window.__loadPagefindNow = function() {
       await pagefind.options({ 
         excerptLength: 20
       });
+      await pagefind.init();
       window.pagefind = pagefind;
       document.dispatchEvent(new CustomEvent('pagefindready'));
       return true;
