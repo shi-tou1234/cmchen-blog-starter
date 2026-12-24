@@ -97,6 +97,8 @@ pnpm build
 pnpm preview
 
 # 其他：pnpm check（类型检查）、pnpm lint（ESLint）、pnpm format（Prettier）
+# 在 Node.js 24 下运行后台 Markdown 读写回归测试
+pnpm test:posts
 ```
 
 ## 目录结构（节选）
@@ -115,6 +117,8 @@ src/
 
 ## 切页与滚动维护
 
+- 正文段落与卡片由 [reveal.ts](src/utils/reveal.ts) 统一驱动入场，`data-card-reveal` 元素进入视口时淡入，正文标题定位仍按入场前的布局位置计算。引用字体在 [variables.css](src/styles/variables.css) 的 `--font-quote` 中配置，优先使用本机的霞鹜字体，再回退到系统楷体。
+- [Markdown 信息卡](src/utils/markdown-cards.ts)在距离视口 800px 内请求元数据。同页相同地址共用一次请求，超时或离开页面时取消。禁用脚本时仍可打开原始链接。修改卡片插件后可运行 `pnpm test:cards`，若本地预览仍使用旧的文章缓存，运行 `pnpm exec astro sync --force` 再构建。
 - [切页排版](src/utils/navigation-preload.ts)在过渡结束后从页尾逐帧恢复屏外内容，文章每帧 2 块，其他页面每帧 4 块。历史前进或后退、带锚点的导航及减弱动效模式跳过延迟排版。点击目录、页内链接或归档筛选时立即恢复剩余内容。
 - [滚动状态](src/utils/scroll.ts)由 `onPageScroll` 每帧统一分发。组件在 [onPageScoped](src/utils/page-lifecycle.ts) 中订阅，读取 `y`、`max`、`ratio` 或 `percent`。页面交换前清空订阅。正文尺寸变化由 `ResizeObserver` 触发重新测量，窗口缩放时也会刷新。
 - [目录标题](src/utils/post-toc.ts)按正文元素缓存。手机与桌面共用 768px 分界，修改时一并核对 [MobileFab](src/components/control/MobileFab.astro) 和 [PostToc](src/components/control/PostToc.astro)。
@@ -208,7 +212,9 @@ export default defineConfig({
 #### 文章
 - 在线创建、编辑、删除文章，内容存放在 `src/content/blog/<slug>/zh-cn.md`。
 - 支持 Markdown、公式推导浮层、图片上传、PDF 转图片、文章实时预览与回填。
-- 点「保存」即通过 GitHub 提交；保存后需重新部署才会在前台生效。
+- 编辑器会在当前设备自动保存。点击「保存文章」才会提交到 GitHub。
+- 勾选「保存为草稿」后，文章会以 `draft: true` 提交，正式站点构建时会跳过它。**公开仓库中的草稿源码仍然可见**。发布时取消勾选并保存，部署完成后即可在前台查看。
+- 导入 Markdown 和编辑已有文章时会读取 YAML 元数据。只改正文会保留原有的草稿状态、`slugId` 和自定义字段。
 
 #### 设置（站点信息与内容）
 

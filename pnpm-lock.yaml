@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@chinese-fonts/lxgwwenkaibright':
-        specifier: ^2.0.0
-        version: 2.0.0
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.2.8
         version: 5.2.8
@@ -86,6 +83,9 @@ importers:
       unist-util-visit:
         specifier: ^5.0.0
         version: 5.0.0
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
     devDependencies:
       '@astrojs/check':
         specifier: ^0.9.10
@@ -183,9 +183,6 @@ packages:
 
   '@capsizecss/unpack@2.4.0':
     resolution: {integrity: sha512-GrSU71meACqcmIUxPYOJvGKF0yryjN/L1aCuE9DViCTJI7bfkjgYDPD1zbNDcINJwSSP6UaBZY9GAbYDO7re0Q==}
-
-  '@chinese-fonts/lxgwwenkaibright@2.0.0':
-    resolution: {integrity: sha512-3FXu7zNMyIXkQ0mkcxuQLCHuXUd+Rxoww1seCrDT58jFDlNHNEFh8pNhuM2kOFFwKqcwiFi7/DX+kEmD7A0hGg==}
 
   '@electron-internal/extract-zip@1.0.5':
     resolution: {integrity: sha512-+bqFCP98pLI0Tt0XQo1TmlXtwjWchISndDOxCkEcIuUgXWpBnLyRI+2DU+mesvnMMX6L1XDqYNA0lXNDHd/yiA==}
@@ -4157,8 +4154,6 @@ snapshots:
       fontkit: 2.0.4
     transitivePeerDependencies:
       - encoding
-
-  '@chinese-fonts/lxgwwenkaibright@2.0.0': {}
 
   '@electron-internal/extract-zip@1.0.5': {}
 

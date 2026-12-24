@@ -76,6 +76,9 @@
   /* 楷体（顶栏 logo 标题）——原 Ma Shan Zheng 马善政楷书 */
   --font-kai: "Ma Shan Zheng", "Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN", serif;
 
+  /* 引文优先用本机霞鹜字体，避免滚动途中下载中文字体分片并重新排版。 */
+  --font-quote: "LXGW Bright Medium", "LXGW Bright", "LXGW WenKai", var(--font-kai);
+
   /* 界面与卡片：无衬线 */
   --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", system-ui, sans-serif;
 

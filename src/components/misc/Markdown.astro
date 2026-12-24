@@ -6,9 +6,8 @@ import '@styles/markdown.css'
 interface Props {
   class?: string
 }
-const className = Astro.props.class
 ---
-<div data-pagefind-body class=`markdown-content ${className}`>
+<div data-pagefind-body class:list={['markdown-content', Astro.props.class]}>
     <slot/>
 </div>
 
@@ -19,6 +18,8 @@ const className = Astro.props.class
    */
   import { createModalController, type ModalController } from "../../utils/modal";
   import { copyText } from "../../utils/copy";
+  import { onPageScoped } from "../../utils/page-lifecycle";
+  import "../../utils/markdown-cards";
 
   const copyButtonLabel = '复制代码';
   const copyDoneLabel = '已复制';
@@ -230,7 +231,7 @@ const className = Astro.props.class
   }
 
   /** 清理灯箱：销毁弹层控制器、移除创建的 DOM 并释放全局监听与指针状态 */
-  function cleanupImageLightbox({ remove = false } = {}) {
+  function cleanupImageLightbox() {
     const lightbox = document.getElementById(LIGHTBOX_ID);
     lightboxController?.destroy();
     lightboxController = null;
@@ -249,9 +250,7 @@ const className = Astro.props.class
     lightboxState.dragMoved = false;
     lightboxState.pointers.clear();
 
-    if (remove) {
-      lightbox.remove();
-    }
+    lightbox.remove();
   }
 
   function updateLightboxImage(lightbox: HTMLElement, img: HTMLImageElement | null, { resetZoom = true } = {}) {
@@ -666,67 +665,31 @@ const className = Astro.props.class
     });
   }
 
-  /** 剧透（.spoiler）交互：点击后显示原文；桌面端 3 秒后自动恢复遮蔽，移动端在点击 3 秒后滚动时恢复 */
-  function setupSpoilers() {
-    const spoilers = document.querySelectorAll('.spoiler');
-    
-    spoilers.forEach(el => {
-      let timeoutId: ReturnType<typeof setTimeout> | null = null;
-      let clickTime = 0;
+  document.addEventListener('astro:before-swap', cleanupImageLightbox);
+  onPageScoped(cleanup => {
+    stabilizeMarkdownImages();
+    initCodeCopyButtons();
 
+    // 点击后至少显示 3 秒。移动端再等一次滚动，期间不必逐帧检查时间。
+    document.querySelectorAll('.spoiler').forEach(el => {
+      let timer: number | undefined;
+      const hide = () => el.classList.remove('revealed');
+      const cancel = () => {
+        window.clearTimeout(timer);
+        window.removeEventListener('scroll', hide);
+      };
       el.addEventListener('click', () => {
+        cancel();
         el.classList.add('revealed');
-        clickTime = Date.now();
-
-        if (timeoutId) clearTimeout(timeoutId);
-
-        const isMobile = window.innerWidth < 776;
-
-        if (!isMobile) {
-          // --- 桌面端逻辑：保持原样，3秒后自动模糊 ---
-          timeoutId = setTimeout(() => {
-            el.classList.remove('revealed');
-          }, 3000);
-        } else {
-          // --- 移动端逻辑 (< 776px) ---
-          // 只有满足两个条件：1. 发生滚动 2. 距离点击已过3秒
-          const handleScroll = () => {
-            const timeElapsed = Date.now() - clickTime;
-
-            if (timeElapsed >= 3000) {
-              el.classList.remove('revealed');
-              window.removeEventListener('scroll', handleScroll);
-              el.__spoilerScrollHandler = null;
-            }
-          };
-
-          // 快速连点时先移除旧监听，避免叠加
-          if (el.__spoilerScrollHandler) {
-            window.removeEventListener('scroll', el.__spoilerScrollHandler);
-          }
-          window.addEventListener('scroll', handleScroll, { passive: true });
-          el.__spoilerScrollHandler = handleScroll;
-        }
+        const mobile = window.innerWidth < 776;
+        timer = window.setTimeout(() => {
+          if (mobile) window.addEventListener('scroll', hide, { once: true, passive: true });
+          else hide();
+        }, 3000);
       });
+      cleanup(cancel);
     });
-  }
-
-  stabilizeMarkdownImages();
-  initCodeCopyButtons();
-  setupSpoilers();
-  cleanupImageLightbox();
-  document.addEventListener('astro:page-load', stabilizeMarkdownImages);
-  document.addEventListener('astro:page-load', initCodeCopyButtons);
-  document.addEventListener('astro:page-load', setupSpoilers);
-  document.addEventListener('astro:before-preparation', () => cleanupImageLightbox());
-  document.addEventListener('astro:after-swap', () => {
-    if (!document.querySelector('.markdown-content img')) {
-      cleanupImageLightbox({ remove: true });
-    } else {
-      cleanupImageLightbox();
-    }
   });
-  document.addEventListener('astro:after-swap', initCodeCopyButtons);
 </script>
 
 <style is:global>

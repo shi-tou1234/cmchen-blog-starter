@@ -3,7 +3,7 @@ import '@styles/global.css'
 import { siteConfig, licenseConfig, externalUrlsConfig } from '@/config'
 import MainPageLayout from '@layouts/MainPageLayout.astro'
 import Markdown from '@components/misc/Markdown.astro'
-import { quoteFont, readingStyles } from '@utils/reading-styles'
+import { readingStyleHint } from '@utils/reading-styles'
 import ImageModule from '@components/misc/ImageModule.astro'
 import BackTop from '@components/control/BackTop.astro'
 import PostToc from '@components/control/PostToc.astro'
@@ -54,7 +54,7 @@ export async function getStaticPaths() {
 }
 const { entry, prev, next } = Astro.props;
 const { Content } = await render(entry); // 获取渲染后的正文内容
-const styles = readingStyles(entry.rendered?.html);
+const mathStyle = readingStyleHint(entry.rendered);
 
 const pageTitle = entry.data.title + ' - ' + siteConfig.title;
 const currentCategories = getPostCategories(entry, currentLang);
@@ -87,9 +87,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
 ---
 <MainPageLayout title={pageTitle} lang={currentLang} description={entry.data.description} image={ogImageSrc} type="article">
     <Fragment slot="head">
-        {styles.map(href => href === quoteFont
-            ? <link rel="preload" as="style" href={href} />
-            : <link rel="stylesheet" href={href} />)}
+        {mathStyle && <link rel="stylesheet" href={mathStyle} />}
     </Fragment>
     <div class="post-layout-wrapper">
         <!-- 纯占位留白：与线上一致，给左上角被左移的 logo/slogan 让位，避免正文压上去 -->
@@ -149,8 +147,6 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
                     )}
                 </div>
             )}
-            {/* 字体声明不阻塞 ClientRouter 换页，正文前的原生样式链接也兼容无脚本访问。 */}
-            {styles.includes(quoteFont) && <link rel="stylesheet" href={quoteFont} />}
             <Markdown class="mb-6 markdown-content onload-animation">
                 <Content />
             </Markdown>
@@ -213,6 +209,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
      * 以及双击正文进入/退出沉浸阅读全屏模式。
      */
     import { copyText } from '@utils/copy';
+    import { onPageScoped } from '@utils/page-lifecycle';
 
     function initPostShareButton() {
         const button = document.getElementById('post-share-button');
@@ -251,10 +248,10 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
         else image.addEventListener('error', hideCover, { once: true });
     }
 
-    initPostShareButton();
-    initPostCover();
-    document.addEventListener('astro:page-load', initPostShareButton);
-    document.addEventListener('astro:page-load', initPostCover);
+    onPageScoped(() => {
+        initPostShareButton();
+        initPostCover();
+    });
 </script>
 
 <script define:vars={{ backFallbackUrl }}>

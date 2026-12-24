@@ -26,12 +26,8 @@ import {
   getNowDateTimeLocal,
   normalizeSlug,
   toIsoDateTime,
-  buildPostMarkdown,
-  getPrimaryCategoryFromItems,
-  normalizeCategoryItems,
-  extractCategoriesFromMarkdown,
-  parsePostFrontmatter,
 } from "./core";
+import type { MarkdownPost } from "./post-markdown";
 import {
   CATEGORY_OPTIONS_LIMIT,
   CATEGORY_CACHE_KEY,
@@ -52,6 +48,7 @@ interface PostListItemMeta {
   title?: string;
   pubDate?: string;
   pinned?: boolean;
+  draft?: boolean;
   category?: string;
 }
 
@@ -84,6 +81,12 @@ function renderPostListItem(entry: { path: string; slug: string; lang: string },
   const langTag = document.createElement("span");
   langTag.textContent = entry.lang;
   metaRow.appendChild(langTag);
+
+  if (meta?.draft) {
+    const draftTag = document.createElement("span");
+    draftTag.textContent = "草稿";
+    metaRow.appendChild(draftTag);
+  }
 
   if (meta?.pubDate) {
     const dateTag = document.createElement("span");
@@ -148,12 +151,8 @@ function fieldValue(id: string, fallback = "") {
   return (field?.value || fallback).trim();
 }
 
-function collectPostDraft() {
+function readPostForm() {
   const get = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null)?.value || "";
-  const pinnedEl = document.getElementById("post-pinned") as HTMLInputElement | null;
-  const revision = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return {
     title: get("post-title"),
     slug: get("post-slug"),
@@ -165,7 +164,18 @@ function collectPostDraft() {
     subcategory: get("post-subcategory"),
     subcategory2: get("post-subcategory2"),
     content: get("post-content"),
-    pinned: pinnedEl?.checked || false,
+    pinned: document.querySelector<HTMLInputElement>("#post-pinned")?.checked ?? false,
+    isDraft: document.querySelector<HTMLInputElement>("#post-draft")?.checked ?? false,
+    rawFrontmatter: editorFrontmatter,
+  };
+}
+
+function collectPostDraft() {
+  const revision = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return {
+    ...readPostForm(),
     updatedAt: Date.now(),
     revision,
     baseSha: activePostVersion?.sha || VERSION_UNKNOWN,
@@ -208,7 +218,10 @@ let editorEpoch = 0;
 let lastEditorDraftRevision = "";
 let editorLoadId = 0;
 let postListId = 0;
-let activePostVersion: { path: string; branch: string; sha?: string } | null = null;
+let editorFrontmatter = "";
+let activePostVersion: {
+  path: string; branch: string; sha?: string; rawFrontmatter: string; draft: boolean;
+} | null = null;
 
 // A restored draft must carry the SHA it was based on, not the latest remote SHA.
 const VERSION_UNKNOWN = "";
@@ -324,6 +337,10 @@ function applyDraft(draft: Partial<PostDraft>, syncCategory = false) {
   setVal("post-content", draft.content || "");
   const pinnedEl = document.getElementById("post-pinned");
   if (pinnedEl instanceof HTMLInputElement) pinnedEl.checked = !!draft.pinned;
+  // 旧版设备草稿没有这两个字段，优先沿用当前载入的仓库版本。
+  editorFrontmatter = draft.rawFrontmatter ?? activePostVersion?.rawFrontmatter ?? "";
+  const draftEl = document.getElementById("post-draft");
+  if (draftEl instanceof HTMLInputElement) draftEl.checked = draft.isDraft ?? activePostVersion?.draft ?? false;
   if (syncCategory) {
     const select = document.getElementById("post-category-select") as HTMLSelectElement | null;
     if (select) {
@@ -602,26 +619,19 @@ async function importMarkdownFileToEditor() {
   const editorTarget = editorTargetSnapshot();
   try {
     setMsg(msgEl, `正在导入 ${file.name} ...`);
-    // 统一换行，保证 frontmatter 解析能兼容 CRLF 文件
-    const raw = (await readMarkdownFileText(file)).replace(/\r\n?/g, "\n");
+    const [raw, { parsePostMarkdown }] = await Promise.all([
+      readMarkdownFileText(file), import("./post-markdown"),
+    ]);
+    const post = parsePostMarkdown(raw);
     assertEditorTargetUnchanged(editorTarget);
-    const { frontmatter, content } = parsePostFrontmatter(raw);
-    const categories = extractCategoriesFromMarkdown(raw);
     savePendingEditorDraft();
     backupDraftForOverwrite(editorTarget.scope);
     editorEpoch += 1;
     applyDraft({
-      title: frontmatter.title || file.name.replace(MARKDOWN_FILE_EXT_RE, "").trim(),
-      slug: frontmatter.slugId,
+      ...markdownToDraft(post),
+      title: post.title || file.name.replace(MARKDOWN_FILE_EXT_RE, "").trim(),
+      slug: post.slugId,
       lang: (document.getElementById("post-lang") as HTMLSelectElement | null)?.value,
-      date: toDateTimeLocalValue(frontmatter.pubDate) || getNowDateTimeLocal(),
-      desc: frontmatter.description,
-      cover: frontmatter.image,
-      category: categories[0] || frontmatter.category,
-      subcategory: categories[1],
-      subcategory2: categories[2],
-      content: content.trim(),
-      pinned: frontmatter.pinned?.toLowerCase() === "true",
     }, true);
 
     pushContentToPreview();
@@ -689,17 +699,28 @@ function renderCategoryOptions(meta: typeof categoryOptionMeta) {
   syncSubcategoryOptions();
 }
 
-function sanitizeMarkdownImageAlt(content: string) {
-  return String(content || "").replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_matched, url) => `![](${url})`);
+function markdownToDraft(post: MarkdownPost) {
+  const [category, subcategory, subcategory2] = post.categories;
+  return {
+    title: post.title,
+    date: toDateTimeLocalValue(post.pubDate) || getNowDateTimeLocal(),
+    desc: post.description,
+    cover: post.image,
+    category, subcategory, subcategory2,
+    content: post.content,
+    pinned: post.pinned,
+    isDraft: post.draft,
+    rawFrontmatter: post.rawFrontmatter,
+  };
 }
 
 async function loadCategoryOptions(
-  preloadedEntries: { path: string; slug: string; lang: string }[],
-  onEntryParsed?: (entry: { path: string; slug: string; lang: string }, markdown: string, frontmatter: Record<string, string>) => void
+  entries: { path: string; slug: string; lang: string }[],
+  onEntryParsed: (_path: string, _meta: PostListItemMeta) => void
 ) {
   const token = getToken();
   const branch = getBranch();
-  if (!token) {
+  if (!token || !entries.length) {
     renderCategoryOptions({ topLevelCategories: [], subcategoriesByRoot: {} });
     return;
   }
@@ -718,9 +739,7 @@ async function loadCategoryOptions(
   } catch (err) { console.warn("[admin] 分类缓存读取失败:", err); }
 
   try {
-    const entries = preloadedEntries && preloadedEntries.length > 0
-      ? preloadedEntries
-      : await listBlogMarkdownEntries(token, branch).catch(() => []);
+    const { parsePostMarkdown } = await import("./post-markdown");
     const categorySet = new Set<string>();
     const subcategoriesByRoot: Record<string, Set<string>> = {};
 
@@ -729,9 +748,9 @@ async function loadCategoryOptions(
     const processEntry = async (entry: { path: string; slug: string; lang: string }) => {
       try {
         const meta = await getFileMeta(entry.path, token, branch, true);
-        const markdown = decodeFileContent(meta?.content || "");
-        const cats = normalizeCategoryItems(extractCategoriesFromMarkdown(markdown));
-        const rootCategory = getPrimaryCategoryFromItems(cats);
+        const post = parsePostMarkdown(decodeFileContent(meta?.content || ""));
+        const cats = post.categories;
+        const rootCategory = cats[0];
         if (rootCategory) {
           categorySet.add(rootCategory);
           for (let index = 0; index < cats.length - 1; index += 1) {
@@ -743,10 +762,8 @@ async function loadCategoryOptions(
           }
         }
         // 回填列表项的标题/日期/置顶信息
-        if (onEntryParsed) {
-          const fm = parsePostFrontmatter(markdown).frontmatter;
-          onEntryParsed(entry, markdown, fm);
-        }
+        const { title, pubDate, pinned, draft } = post;
+        onEntryParsed(entry.path, { title, pubDate, pinned, draft, category: rootCategory });
       } catch (err) { console.warn("[admin] 单篇文章分类提取失败:", entry?.path, err); }
     };
     const entryWorkers: Promise<void>[] = [];
@@ -825,6 +842,9 @@ function editorTargetSnapshot() {
 
 function ensurePostSlug(options: { allowSelected?: boolean } = {}) {
   const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
+  // 只规范化新填的目录名。已有目录区分大小写，自动转小写会在 GitHub 创建另一篇文章。
+  const original = activePostVersion?.path.match(/^src\/content\/blog\/(.+)\/(?:zh-cn|en)\.md$/)?.[1];
+  if (original && original === slugInput?.value) return original;
   const title = fieldValue("post-title");
   const titleSlug = normalizeSlug(title);
   const currentSlug = normalizeSlug(slugInput?.value || "");
@@ -848,7 +868,7 @@ function ensurePostSlug(options: { allowSelected?: boolean } = {}) {
 // ===== Core post functions =====
 
 /** 后台文章列表的加载入口：拉取全部 Markdown 条目、渲染列表与分类选项，并用请求序号丢弃过期响应 */
-export async function loadPostList() {
+export async function loadPostList({ background = false } = {}) {
   const msgEl = document.getElementById("post-msg");
   const selectEl = document.getElementById("post-select");
   const token = getToken();
@@ -862,7 +882,7 @@ export async function loadPostList() {
     return;
   }
 
-  setMsg(msgEl, "加载文章列表中...");
+  if (!background) setMsg(msgEl, "加载文章列表中...");
   saveGitHubDraft();
   let entries: { path: string; slug: string; lang: string }[] = [];
   try {
@@ -904,18 +924,10 @@ export async function loadPostList() {
   }
 
   setSelectedPostPath(selectedPath);
-  const enrichCallback = (entry: { path: string; slug: string; lang: string }, _markdown: string, fm: Record<string, string>) => {
-    if (!isCurrent()) return;
-    updatePostListItem(entry.path, {
-      title: fm.title,
-      pubDate: fm.pubDate,
-      pinned: (fm.pinned as any) === "true" || (fm.pinned as any) === true,
-      category: extractCategoriesFromMarkdown(_markdown)[0] || "",
-    });
-  };
-
-  setMsg(msgEl, `已加载 ${entries.length} 篇文章`);
-  await loadCategoryOptions(entries, enrichCallback).catch(() => {});
+  if (!background) setMsg(msgEl, `已加载 ${entries.length} 篇文章`);
+  await loadCategoryOptions(entries, (path, meta) => {
+    if (isCurrent()) updatePostListItem(path, meta);
+  });
 }
 
 /** 把选中文章的远端内容载入编辑器（保留其 SHA 作为保存基准）；载入前先落盘当前编辑内容，载入期间切走则放弃本次结果 */
@@ -932,38 +944,31 @@ async function loadSelectedPostToEditor() {
   autoSaveDebounced.flush();
   const editorTarget = editorTargetSnapshot();
   const loadId = ++editorLoadId;
-  const meta = await getFileMeta(selectedPath, token, branch, false);
+  const [meta, { parsePostMarkdown }] = await Promise.all([
+    getFileMeta(selectedPath, token, branch, false), import("./post-markdown"),
+  ]);
   if (loadId !== editorLoadId) return;
   if (typeof meta?.content !== "string" || !meta.sha) throw new Error("无法读取文章内容及其版本");
   assertEditorTargetUnchanged(editorTarget);
   // 请求期间刚输入的正文仍属于旧编辑器，必须在改表单之前落盘。
   savePendingEditorDraft();
 
-  const rawMarkdown = decodeFileContent(meta.content);
-  const { frontmatter, content } = parsePostFrontmatter(rawMarkdown);
+  const post = parsePostMarkdown(decodeFileContent(meta.content));
 
   const slugMatched = selectedPath.match(/^src\/content\/blog\/(.+)\/(zh-cn|en)\.md$/);
   const slug = slugMatched?.[1] || "";
   const lang = slugMatched?.[2] || "zh-cn";
 
-  const [category, subcategory, subcategory2] = extractCategoriesFromMarkdown(rawMarkdown);
-  applyDraft({
-    title: frontmatter.title,
-    slug, lang,
-    date: toDateTimeLocalValue(frontmatter.pubDate) || getNowDateTimeLocal(),
-    desc: frontmatter.description,
-    cover: frontmatter.image,
-    category, subcategory, subcategory2,
-    content: content.trim(),
-    pinned: frontmatter.pinned === "true",
-  }, true);
+  applyDraft({ ...markdownToDraft(post), slug, lang }, true);
 
   // 切到该文章自己的恢复点：用本次载入时的路径和分支，不能再读当前选中项
   const scope = getPostDraftScope(selectedPath, branch);
   const draft = readDraftStore().drafts[scope];
   // 过期或旧格式草稿保留在此设备；从远端正文开始编辑不会悄悄替换它。
   const restore = !!draft && (draft.baseSha === meta.sha || window.confirm("本地草稿基于不同或未知的远端版本。确定查看本地稿？该版本不能直接覆盖远端。"));
-  activePostVersion = { path: selectedPath, branch, sha: meta.sha };
+  activePostVersion = {
+    path: selectedPath, branch, sha: meta.sha, rawFrontmatter: post.rawFrontmatter, draft: post.draft,
+  };
   editorEpoch += 1;
   const restored = restore && loadPostDraftLocally(scope);
   setActiveDraftScope(scope);
@@ -1147,12 +1152,15 @@ export function initPostHandlers() {
     nameEl.textContent = name || "未选择";
   });
 
-  (document.getElementById("refresh-post-list-btn") as HTMLInputElement | null)?.addEventListener("click", loadPostList);
+  document.getElementById("refresh-post-list-btn")?.addEventListener("click", () => void loadPostList());
 
   categorySelect?.addEventListener("change", () => {
     const picked = (categorySelect.value || "").trim();
     const inputEl = (document.getElementById("post-category") as HTMLInputElement | null);
-    if (inputEl && picked) inputEl.value = picked;
+    if (inputEl && picked) {
+      inputEl.value = picked;
+      autoSaveDebounced();
+    }
     syncSubcategoryOptions();
   });
 
@@ -1309,6 +1317,7 @@ export function initPostHandlers() {
     document.getElementById(id)?.addEventListener("input", autoSaveDebounced);
   });
   (document.getElementById("post-pinned") as HTMLInputElement | null)?.addEventListener("change", autoSaveDebounced);
+  document.getElementById("post-draft")?.addEventListener("change", autoSaveDebounced);
 
     // iframe 加载完成后推送初始内容
   const previewIframe = document.getElementById("post-preview-iframe") as HTMLIFrameElement | null;
@@ -1478,25 +1487,16 @@ export function initPostHandlers() {
     await runExclusive(button, async () => {
       try {
         autoSaveDebounced.flush();
+        const editorBeforeLoad = editorTargetSnapshot();
+        const { buildPostMarkdown } = await import("./post-markdown");
+        assertEditorTargetUnchanged(editorBeforeLoad);
         const token = getToken();
         const branch = getBranch();
-        const lang = fieldValue("post-lang", "zh-cn");
-        const title = fieldValue("post-title");
-        const dateInput = fieldValue("post-date");
-        const date = toIsoDateTime(dateInput) || new Date().toISOString();
-        const description = fieldValue("post-desc");
-        const image = fieldValue("post-cover");
-        const category = fieldValue("post-category");
-        const subCategory = fieldValue("post-subcategory");
-        const subCategory2 = fieldValue("post-subcategory2");
-        const pinnedCheckbox = (document.getElementById("post-pinned") as HTMLInputElement | null);
-        const pinned = pinnedCheckbox instanceof HTMLInputElement ? pinnedCheckbox.checked : false;
-        const contentInput = document.getElementById("post-content") as HTMLTextAreaElement | null;
-        const content = sanitizeMarkdownImageAlt(contentInput?.value || "");
-        if (contentInput) contentInput.value = content;
-        const inputSlug = ensurePostSlug();
-        const fallbackSlug = normalizeSlug(title);
-        const slug = inputSlug || fallbackSlug || `post-${Date.now()}`;
+        const form = readPostForm();
+        const { isDraft: draft, rawFrontmatter } = form;
+        const lang = form.lang || "zh-cn";
+        const title = form.title.trim();
+        const slug = ensurePostSlug();
 
         if (!token) throw new Error("请先填写 GitHub Token");
         if (!title) throw new Error("请填写标题");
@@ -1510,13 +1510,13 @@ export function initPostHandlers() {
         if (selectedPath && selectedSlug && selectedSlug !== slug &&
             !window.confirm(`文章路径将从 ${selectedSlug} 变为 ${slug}，确认继续？`)) return;
 
-        const slugInput = (document.getElementById("post-slug") as HTMLInputElement | null);
-        if (slugInput && !slugInput.value.trim()) slugInput.value = slug;
-
         const markdown = buildPostMarkdown({
-          title, date, updatedDate: new Date().toISOString(),
-          description, image, category, subCategory, subCategory2,
-          slugId: slug, content, pinned,
+          title, slugId: slug, rawFrontmatter, draft,
+          pubDate: toIsoDateTime(form.date) || new Date().toISOString(),
+          updatedDate: new Date().toISOString(),
+          description: form.desc, image: form.cover.trim(),
+          categories: [form.category, form.subcategory, form.subcategory2],
+          content: form.content, pinned: form.pinned,
         });
 
         const path = `src/content/blog/${slug}/${lang}.md`;
@@ -1565,26 +1565,21 @@ export function initPostHandlers() {
             localSaveFailed = !writeDraftStore(store, true);
           }
           if (!localSaveFailed) {
-            activePostVersion = { path, branch, sha: savedSha };
+            activePostVersion = { path, branch, sha: savedSha, rawFrontmatter, draft };
             if (scope !== nextScope) editorEpoch += 1;
             setActiveDraftScope(nextScope);
             if (getSelectedPostPath() === selectedPath) setSelectedPostPath(path);
           }
         }
-        lastPublication = savedSha ? { path, sha: savedSha } : undefined;
+        lastPublication = savedSha && !draft ? { path, sha: savedSha } : undefined;
         if (verifyButton) verifyButton.hidden = !lastPublication;
-        void loadPostList();
-        setMsg(
-          msgEl,
-          localSaveFailed
-            ? `仓库已提交 ${path}，但未能同步本地草稿；请先复制当前正文或重试草稿保存`
-            : hasNewerEdit
-              ? `已提交 ${path}；请求期间的新修改仍保留在本地草稿`
-              : lastPublication
-                ? `已提交，等待部署：${path}（点击「检查是否已上线」核验）`
-                : `已提交：${path}。仓库响应缺少文章版本，暂时无法核验部署`,
-          localSaveFailed,
-        );
+        void loadPostList({ background: true });
+        let message = `已提交：${path}。仓库响应缺少文章版本，暂时无法核验部署`;
+        if (lastPublication) message = `已提交，等待部署：${path}（点击「检查是否已上线」核验）`;
+        if (draft) message = `草稿已提交到仓库，正式站点不展示：${path}`;
+        if (hasNewerEdit) message += "。请求期间的新修改仍保留在本地草稿";
+        if (localSaveFailed) message = `仓库已提交 ${path}，但未能同步本地草稿。请先复制当前正文或重试草稿保存`;
+        setMsg(msgEl, message, localSaveFailed);
       } catch (error) {
         setMsg(msgEl, `提交失败：${String(error)}。本地草稿仍在，可直接重试`, true);
       }

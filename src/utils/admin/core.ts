@@ -11,9 +11,6 @@ import {
   sanitizeFileName,
 } from "@/utils/admin-service";
 import {
-  normalizeCategoryItems,
-} from "@utils/blog-taxonomy";
-import {
   SESSION_KEY,
   ADMIN_GH_TOKEN_KEY,
   ADMIN_GH_TOKEN_REMEMBER_KEY,
@@ -83,22 +80,6 @@ export function setMsg(el: HTMLElement | null | undefined, message: string, isEr
   if (!el) return;
   el.textContent = message;
   el.style.color = isError ? "#dc2626" : "";
-}
-
-/**
- * 解析文章 frontmatter：返回键值对象与正文。统一供后台各模块使用，避免多套解析逻辑不一致。
- */
-export function parsePostFrontmatter(markdown: string): { frontmatter: Record<string, string>; content: string } {
-  const matched = String(markdown || "").match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-  if (!matched) return { frontmatter: {}, content: markdown || "" };
-  const rawFrontmatter = matched[1] || "";
-  const frontmatter: Record<string, string> = {};
-  rawFrontmatter.split("\n").forEach((line) => {
-    const idx = line.indexOf(":");
-    if (idx <= 0) return;
-    frontmatter[line.slice(0, idx).trim()] = line.slice(idx + 1).trim().replace(/^['"]|['"]$/g, "");
-  });
-  return { frontmatter, content: matched[2] || "" };
 }
 
 /** 登录成功后隐藏登录区、显示后台主面板 */
@@ -524,7 +505,6 @@ export {
   buildBlogGuideContentTs,
   buildHeaderContactTs,
   buildHomeCoverSignaturesTs,
-  buildPostMarkdown,
   buildSiteInfoTs,
   decodeFileContent,
   getNowDateTimeLocal,
@@ -539,48 +519,3 @@ export {
   parseSiteInfoFromTs,
   toIsoDateTime,
 } from "@/utils/admin-service";
-
-export {
-  getPrimaryCategoryFromItems,
-  getSubcategoriesFromItems,
-  normalizeCategoryItems,
-} from "@utils/blog-taxonomy";
-
-/**
- * 从文章 Markdown frontmatter 中提取分类（合并 category + categories）
- * 统一实现，供 posts.ts 和 export.ts 共用，避免两处行为不一致
- */
-export function extractCategoriesFromMarkdown(markdown: string): string[] {
-  const matched = String(markdown || "").match(/^---\n([\s\S]*?)\n---/);
-  if (!matched?.[1]) return [];
-
-  const frontmatter = matched[1];
-  const values: string[] = [];
-
-  const singleCategory = frontmatter.match(/^category:\s*(.+)$/m)?.[1];
-  if (singleCategory) {
-    values.push(singleCategory.trim().replace(/^['"]|['"]$/g, ""));
-  }
-
-  const inlineCategories = frontmatter.match(/^categories:\s*\[(.+)\]\s*$/m)?.[1];
-  if (inlineCategories) {
-    inlineCategories
-      .split(",")
-      .map((item) => item.trim().replace(/^['"]|['"]$/g, ""))
-      .filter(Boolean)
-      .forEach((item) => values.push(item));
-  }
-
-  const blockCategories = frontmatter.match(/^categories:\s*\n((?:\s*-\s*.+\n?)*)/m)?.[1] || "";
-  if (blockCategories) {
-    blockCategories
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => /^-\s+/.test(line))
-      .map((line) => line.replace(/^-\s+/, "").trim().replace(/^['"]|['"]$/g, ""))
-      .filter(Boolean)
-      .forEach((item) => values.push(item));
-  }
-
-  return normalizeCategoryItems(values);
-}

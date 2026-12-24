@@ -268,21 +268,3 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     }
   }
 </style>
-
-<script>
-  import '@utils/reveal';
-  import { onPageScoped } from '@utils/page-lifecycle';
-  import { onPageScroll } from '@utils/scroll';
-
-  onPageScoped(() => {
-    const bar = document.getElementById('global-progress-bar');
-    if (!bar || !/\/blog\/.+/.test(location.pathname)) return;
-    let last = -1;
-    onPageScroll(({ max, percent }) => {
-      bar.classList.toggle('is-visible', max > 0);
-      if (last === percent) return;
-      last = percent;
-      bar.style.transform = `scaleX(${percent / 100})`;
-    });
-  });
-</script>

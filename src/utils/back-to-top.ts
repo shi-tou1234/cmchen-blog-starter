@@ -13,9 +13,18 @@ onPageScoped(() => {
   });
 
   const mobile = matchMedia('(max-width: 767px)');
+  const bar = document.getElementById('post-reading-shell') && document.getElementById('global-progress-bar');
   let lastPercent = -1;
+  let barPercent = -1;
   let visible: boolean | undefined;
   onPageScroll(({ y, max, percent }) => {
+    if (bar) {
+      bar.classList.toggle('is-visible', max > 0);
+      if (percent !== barPercent) {
+        bar.style.transform = `scaleX(${percent / 100})`;
+        barPercent = percent;
+      }
+    }
     const show = !mobile.matches && max > 24 && y > 120 && !isBodyScrollLocked();
     if (visible !== show) {
       visible = show;

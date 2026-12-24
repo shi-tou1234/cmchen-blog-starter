@@ -10,7 +10,9 @@
     "covers:refresh": "node script/ensure-post-covers.mjs --force",
     "covers:curated": "node script/apply-curated-covers.mjs",
     "cache:covers": "node script/cache-picsum-covers.mjs --base /cmchen-blog-starter/",
+    "test:cards": "node --test script/markdown-cards.test.mjs",
     "test:covers": "node --test script/cache-picsum-covers.test.mjs",
+    "test:posts": "node --test script/post-markdown.test.mjs",
     "build:desktop": "node script/ensure-post-covers.mjs && astro build --base / && pagefind --site dist",
     "dist:electron": "pnpm run build:desktop && node electron/package-desktop.mjs",
     "preview": "astro preview",
@@ -23,7 +25,6 @@
     "drift": "node script/theme-drift.mjs"
   },
   "dependencies": {
-    "@chinese-fonts/lxgwwenkaibright": "^2.0.0",
     "@fontsource-variable/jetbrains-mono": "^5.2.8",
     "@iconify-json/fa6-brands": "^1.2.6",
     "@iconify-json/fa6-solid": "^1.2.4",
@@ -48,7 +49,8 @@
     "sharp": "^0.34.3",
     "tailwindcss": "^4.1.13",
     "typescript": "^5.9.3",
-    "unist-util-visit": "^5.0.0"
+    "unist-util-visit": "^5.0.0",
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",

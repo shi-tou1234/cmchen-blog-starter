@@ -5,13 +5,9 @@ import "../../styles/motion.css"
 ---
 
 <script>
-  function initDerivationPopup() {
-    // 换页/重复初始化时先摘掉上一次挂的全局监听，避免越积越多
-    if ((window as any).__derivationPopupCleanup) {
-      (window as any).__derivationPopupCleanup();
-      (window as any).__derivationPopupCleanup = null;
-    }
+  import { onPageScoped } from '@utils/page-lifecycle';
 
+  onPageScoped(cleanup => {
     const blocks = document.querySelectorAll<HTMLElement>('.markdown-content .derivation-block');
     if (blocks.length === 0) return;
 
@@ -117,7 +113,7 @@ import "../../styles/motion.css"
       const formula = findPrecedingFormula(block);
       if (!formula) return;
 
-      // 同一页面重复初始化时跳过已绑定的公式，避免叠加监听
+      // 多个推导块可能指向同一公式。
       if (formula.dataset.derivationBound === 'true') return;
       formula.dataset.derivationBound = 'true';
 
@@ -138,6 +134,7 @@ import "../../styles/motion.css"
       let hoverTimer: number | undefined;
 
       if (!isTouch) {
+        cleanup(() => window.clearTimeout(hoverTimer));
         // 桌面：hover 显示（加 debounce 避免快速划过闪烁）
         formula.addEventListener('mouseenter', () => {
           window.clearTimeout(hoverTimer);
@@ -195,7 +192,7 @@ import "../../styles/motion.css"
     window.addEventListener('scroll', handleScroll, { passive: true });
 
     // 下次换页/重新初始化时调用：摘掉本页挂的全局监听并移除浮层
-    (window as any).__derivationPopupCleanup = () => {
+    cleanup(() => {
       document.removeEventListener('click', handleDocClick);
       document.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('scroll', handleScroll);
@@ -203,16 +200,6 @@ import "../../styles/motion.css"
         popup.remove();
         popup = null;
       }
-    };
-  }
-
-  // View Transitions 兼容
-  document.addEventListener('astro:page-load', initDerivationPopup);
-  document.addEventListener('astro:after-swap', initDerivationPopup);
-  // 首次加载（无 View Transitions 时）
-  if (document.readyState !== 'loading') {
-    initDerivationPopup();
-  } else {
-    document.addEventListener('DOMContentLoaded', initDerivationPopup);
-  }
+    });
+  });
 </script>
