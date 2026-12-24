@@ -47,7 +47,7 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
           </div>
           <div>
             <label class="block text-xs mb-1 text-[var(--text-color)]/70">简介</label>
-            <input id="post-desc" type="text" class="post-input" />
+            <textarea id="post-desc" rows="1" class="post-input"></textarea>
           </div>
         </div>
         <div class="rounded border border-[var(--border-color)] p-2 mt-2">
@@ -90,9 +90,11 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
             <button id="upload-cover-btn" class="post-action-btn text-sm">上传</button>
           </div>
         </div>
-        <div class="flex items-center gap-2 pt-2">
+        <div class="flex flex-wrap items-center gap-2 pt-2">
           <input id="post-pinned" type="checkbox" class="rounded" />
           <label for="post-pinned" class="text-xs cursor-pointer select-none">置顶博客</label>
+          <input id="post-draft" type="checkbox" class="rounded ml-2" />
+          <label for="post-draft" class="text-xs cursor-pointer select-none">保存为草稿（提交到仓库，正式站点不展示）</label>
         </div>
       </details>
 

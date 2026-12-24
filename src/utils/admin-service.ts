@@ -4,7 +4,6 @@
 // =====================================================================
 
 import JSON5 from 'json5';
-import { normalizeCategoryItems } from '@utils/blog-taxonomy';
 
 // ====== Types ======
 
@@ -296,52 +295,6 @@ export function sanitizeFileName(input: string): string {
     .replace(/[^\w.\-一-龥]/g, "-")
     .replace(/-{2,}/g, "-")
     .replace(/^-+|-+$/g, "");
-}
-
-/**
- * 将写入 frontmatter 的自由文本清洗为安全值：
- * 去掉换行/制表符/控制字符（防止破坏 `---` 结构或被塞入假配置），
- * 含特殊符号时用双引号包住并转义。
- */
-function escapeFrontmatterValue(value: string): string {
-  const str = String(value ?? "")
-    .replace(/[\r\n\t]+/g, " ")
-    // 故意剔除控制字符：YAML 头字段不允许它们出现
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
-  const needsQuote =
-    /[:#"']|\s$|^\s/.test(str) || /^[-?@`!&*%,[\]{}|>]/.test(str);
-  if (!needsQuote) return str;
-  return `"${str.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-
-export function buildPostMarkdown(data: {
-  title: string;
-  date: string;
-  updatedDate?: string;
-  description: string;
-  image: string;
-  category: string;
-  subCategory?: string;
-  subCategory2?: string;
-  slugId: string;
-  content: string;
-  pinned?: boolean;
-}): string {
-  const imageLine = data.image ? `image: ${escapeFrontmatterValue(data.image)}\n` : "";
-  const categories = normalizeCategoryItems([
-    data.category,
-    data.subCategory || "",
-    data.subCategory2 || "",
-  ]);
-  const safeCategories = categories.map(escapeFrontmatterValue);
-  const categoryLine = safeCategories[0] ? `category: ${safeCategories[0]}\n` : "";
-  const categoriesLine = safeCategories.length > 0
-    ? `categories:\n${safeCategories.map((category) => `  - ${category}`).join("\n")}\n`
-    : "";
-  const updatedDateLine = data.updatedDate ? `updatedDate: ${data.updatedDate}\n` : "";
-  const pinnedLine = data.pinned ? `pinned: true\n` : "";
-  return `---\ntitle: ${escapeFrontmatterValue(data.title)}\npubDate: ${data.date}\n${updatedDateLine}draft: false\n${pinnedLine}description: ${escapeFrontmatterValue(data.description)}\n${imageLine}${categoryLine}${categoriesLine}slugId: ${escapeFrontmatterValue(data.slugId)}\n---\n\n${data.content}\n`;
 }
 
 export function toIsoDateTime(dateTimeLocalValue: string): string {

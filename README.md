@@ -97,6 +97,8 @@ pnpm build
 pnpm preview
 
 # 其他：pnpm check（类型检查）、pnpm lint（ESLint）、pnpm format（Prettier）
+# 在 Node.js 24 下运行后台 Markdown 读写回归测试
+pnpm test:posts
 ```
 
 ## 目录结构（节选）
@@ -208,7 +210,9 @@ export default defineConfig({
 #### 文章
 - 在线创建、编辑、删除文章，内容存放在 `src/content/blog/<slug>/zh-cn.md`。
 - 支持 Markdown、公式推导浮层、图片上传、PDF 转图片、文章实时预览与回填。
-- 点「保存」即通过 GitHub 提交；保存后需重新部署才会在前台生效。
+- 编辑器会在当前设备自动保存。点击「保存文章」才会提交到 GitHub。
+- 勾选「保存为草稿」后，文章会以 `draft: true` 提交，正式站点构建时会跳过它。**公开仓库中的草稿源码仍然可见**。发布时取消勾选并保存，部署完成后即可在前台查看。
+- 导入 Markdown 和编辑已有文章时会读取 YAML 元数据。只改正文会保留原有的草稿状态、`slugId` 和自定义字段。
 
 #### 设置（站点信息与内容）
 

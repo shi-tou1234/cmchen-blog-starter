@@ -11,6 +11,7 @@
     "covers:curated": "node script/apply-curated-covers.mjs",
     "cache:covers": "node script/cache-picsum-covers.mjs --base /cmchen-blog-starter/",
     "test:covers": "node --test script/cache-picsum-covers.test.mjs",
+    "test:posts": "node --test script/post-markdown.test.mjs",
     "build:desktop": "node script/ensure-post-covers.mjs && astro build --base / && pagefind --site dist",
     "dist:electron": "pnpm run build:desktop && node electron/package-desktop.mjs",
     "preview": "astro preview",
@@ -48,7 +49,8 @@
     "sharp": "^0.34.3",
     "tailwindcss": "^4.1.13",
     "typescript": "^5.9.3",
-    "unist-util-visit": "^5.0.0"
+    "unist-util-visit": "^5.0.0",
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",

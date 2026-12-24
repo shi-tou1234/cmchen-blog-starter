@@ -10,9 +10,7 @@ import {
   getFileMeta,
   listBlogMarkdownEntries,
   decodeFileContent,
-  extractCategoriesFromMarkdown,
   sanitizeFileName,
-  parsePostFrontmatter,
 } from "./core";
 
 /** 给异步任务加超时与页面级中止（lifetime）保护，超时或换页时以 reject 结束 */
@@ -131,18 +129,19 @@ async function exportPosts(format: ExportFormat, msgEl: HTMLElement | null, life
   const zip = new JSZip();
 
   if (format === "csv") {
+    const { parsePostMarkdown } = await import("./post-markdown");
+    lifetime.throwIfAborted();
     const csvRows: string[][] = [["title", "slug", "lang", "date", "description", "category"]];
     for (const post of posts) {
-      const { frontmatter } = parsePostFrontmatter(post.markdown);
-      const categories = extractCategoriesFromMarkdown(post.markdown);
+      const { title, pubDate, description, categories } = parsePostMarkdown(post.markdown);
       const row = [
-        escapeCsvField(frontmatter.title || ""),
+        title,
         post.slug,
         post.lang,
-        frontmatter.pubDate || "",
-        escapeCsvField(frontmatter.description || ""),
-        escapeCsvField(categories.join(" / ")),
-      ];
+        pubDate,
+        description,
+        categories.join(" / "),
+      ].map(escapeCsvField);
       csvRows.push(row);
       const langDir = post.lang === "zh-cn" ? "中文" : "English";
       const filePath = `${langDir}/${sanitizeFileName(post.slug)}.csv`;
