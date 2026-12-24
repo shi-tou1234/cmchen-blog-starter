@@ -1,7 +1,7 @@
 ---
 import MainPageLayout from '@layouts/MainPageLayout.astro';
 import Markdown from '@components/misc/Markdown.astro';
-import { readingStyles } from '@utils/reading-styles';
+import { readingStyleHint } from '@utils/reading-styles';
 import Cover from '@components/Cover.astro';
 import TravelMap from '@/components/misc/TravelMap.astro';
 
@@ -28,6 +28,7 @@ if (!aboutPost) {
   throw new Error('No about post found');
 }
 const { Content } = await render(aboutPost);
+const mathStyle = readingStyleHint(aboutPost.rendered);
 
 const HEATMAP_DAYS = 140;
 const today = new Date();
@@ -172,13 +173,13 @@ function getIntensityLevel(count: number, maxCount: number): number {
 
 <MainPageLayout title={pageTitle} lang={currentLang}>
   <Fragment slot="head">
-    {readingStyles(aboutPost.rendered?.html).map(href => <link rel="stylesheet" href={href} />)}
+    {mathStyle && <link rel="stylesheet" href={mathStyle} />}
   </Fragment>
   <div class="relative z-10 mx-auto w-full max-w-[var(--page-width)]">
     <Cover title={t.cover.title.about} subTitle={t.cover.subTitle.about} />
 
     <section class="mb-6 rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--card-bg-color)]/40 p-4 md:p-5">
-      <Markdown class="markdown-content onload-animation">
+      <Markdown>
         <Content />
       </Markdown>
 

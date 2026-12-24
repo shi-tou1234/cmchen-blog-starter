@@ -115,6 +115,8 @@ src/
 
 ## 切页与滚动维护
 
+- 正文随页面直接显示，只有显式标记 `data-card-reveal` 的卡片参与入场动画。引用字体在 [variables.css](src/styles/variables.css) 的 `--font-quote` 中配置，优先使用本机的霞鹜字体，再回退到系统楷体。
+- [Markdown 信息卡](src/utils/markdown-cards.ts)在距离视口 800px 内请求元数据。同页相同地址共用一次请求，超时或离开页面时取消。禁用脚本时仍可打开原始链接。修改卡片插件后可运行 `pnpm test:cards`，若本地预览仍使用旧的文章缓存，运行 `pnpm exec astro sync --force` 再构建。
 - [切页排版](src/utils/navigation-preload.ts)在过渡结束后从页尾逐帧恢复屏外内容，文章每帧 2 块，其他页面每帧 4 块。历史前进或后退、带锚点的导航及减弱动效模式跳过延迟排版。点击目录、页内链接或归档筛选时立即恢复剩余内容。
 - [滚动状态](src/utils/scroll.ts)由 `onPageScroll` 每帧统一分发。组件在 [onPageScoped](src/utils/page-lifecycle.ts) 中订阅，读取 `y`、`max`、`ratio` 或 `percent`。页面交换前清空订阅。正文尺寸变化由 `ResizeObserver` 触发重新测量，窗口缩放时也会刷新。
 - [目录标题](src/utils/post-toc.ts)按正文元素缓存。手机与桌面共用 768px 分界，修改时一并核对 [MobileFab](src/components/control/MobileFab.astro) 和 [PostToc](src/components/control/PostToc.astro)。

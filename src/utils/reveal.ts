@@ -1,12 +1,7 @@
 import { onPageScoped } from './page-lifecycle';
 
-// 切页时断开上一页的观察器，正文和卡片共享同一批入场回调。
+// 只观察显式标记的卡片。正文随页面直接显示，避免长文滚动时逐段合成滤镜和位移。
 onPageScoped(cleanup => {
-  document.querySelectorAll<HTMLElement>('.markdown-content > *').forEach((el, index) => {
-    el.dataset.cardReveal = '';
-    el.style.setProperty('--card-reveal-delay', (index % 5) * 50 + 'ms');
-  });
-
   const cards = document.querySelectorAll<HTMLElement>('[data-card-reveal]');
   if (!cards.length) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

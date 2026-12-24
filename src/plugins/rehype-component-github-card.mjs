@@ -1,6 +1,5 @@
 /// <reference types="mdast" />
 import { h } from "hastscript";
-import { escapeJsString, generateCardFetcherScript } from "./plugin-utils.mjs";
 
 const REPO_PATTERN = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
 
@@ -26,16 +25,12 @@ export function GithubCardComponent(properties, children) {
         );
 
     const repo = properties.repo;
-    const safeRepo = escapeJsString(repo);
-    const cardUuid = `GC${Math.random().toString(36).slice(-6)}`;
-
-    // 预定义各部分节点
-    const nAvatar = h(`div#${cardUuid}-avatar`, { class: "gc-avatar" });
-    const nLanguage = h(`span#${cardUuid}-language`, { class: "gc-language" }, "Waiting...");
-    const nDescription = h(`div#${cardUuid}-description`, { class: "gc-description" }, "Waiting for api.github.com...");
-    const nStars = h(`div#${cardUuid}-stars`, { class: "gc-stars" }, "00K");
-    const nForks = h(`div#${cardUuid}-forks`, { class: "gc-forks" }, "0K");
-    const nLicense = h(`div#${cardUuid}-license`, { class: "gc-license" }, "0K");
+    const nAvatar = h("div", { class: "gc-avatar" });
+    const nLanguage = h("span", { class: "gc-language" }, "—");
+    const nDescription = h("div", { class: "gc-description" }, "在 GitHub 查看仓库");
+    const nStars = h("div", { class: "gc-stars" }, "—");
+    const nForks = h("div", { class: "gc-forks" }, "—");
+    const nLicense = h("div", { class: "gc-license" }, "—");
 
     const nTitle = h("div", { class: "gc-titlebar" }, [
         h("div", { class: "gc-titlebar-left" }, [
@@ -49,50 +44,19 @@ export function GithubCardComponent(properties, children) {
         h("div", { class: "github-logo" }),
     ]);
 
-    const nScript = h(
-        `script#${cardUuid}-script`,
-        { type: "text/javascript" },
-        generateCardFetcherScript({
-            cardUuid,
-            url: `https://api.github.com/repos/${safeRepo}`,
-            errorTag: 'GITHUB-CARD',
-            errorCtx: safeRepo,
-            onSuccessBody: `
-                        if (!Number.isFinite(data?.stargazers_count) || !Number.isFinite(data?.forks) || !data?.owner) {
-                            throw new Error("Invalid GitHub repository response");
-                        }
-
-                        document.getElementById('${cardUuid}-description').innerText = data.description?.replace(/:[a-zA-Z0-9_]+:/g, '') || "Description not set";
-                        document.getElementById('${cardUuid}-language').innerText = data.language || "Unknown";
-
-                        const fmt = Intl.NumberFormat('en-us', { notation: "compact", maximumFractionDigits: 1 });
-                        document.getElementById('${cardUuid}-forks').innerText = fmt.format(data.forks).replaceAll("\\u202f", '');
-                        document.getElementById('${cardUuid}-stars').innerText = fmt.format(data.stargazers_count).replaceAll("\\u202f", '');
-                        document.getElementById('${cardUuid}-license').innerText = data.license?.spdx_id || "No License";
-
-                        const avatarEl = document.getElementById('${cardUuid}-avatar');
-                        avatarEl.style.backgroundImage = 'url(' + data.owner.avatar_url + ')';
-                        avatarEl.style.backgroundColor = 'transparent';
-
-                        card.classList.remove("fetch-waiting");
-                        card.dataset.loaded = "true";
-            `,
-        })
-    );
-
     return h(
-        `a#${cardUuid}-card`,
+        "a",
         {
             class: "card-github fetch-waiting no-styling",
             href: `https://github.com/${repo}`,
             target: "_blank",
+            rel: "noopener noreferrer",
             "data-repo": repo,
         },
         [
             nTitle,
             nDescription,
             h("div", { class: "gc-infobar" }, [nStars, nForks, nLicense, nLanguage]),
-            nScript,
         ],
     );
 }

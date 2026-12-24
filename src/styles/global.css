@@ -85,7 +85,12 @@
   contain-intrinsic-block-size: auto 120px;
 }
 
-/* ===== 卡片/区块入场动画：IntersectionObserver 驱动（初始化见 utils/reveal.ts），全站统一入场机制 ===== */
+/* 切页只做一次快照过渡，首访和正文不再额外淡入。 */
+html[data-astro-transition]::view-transition-group(root) {
+  animation-duration: 150ms;
+}
+
+/* 卡片入场动画（初始化见 utils/reveal.ts） */
 [data-card-reveal].post-card-reveal {
   opacity: 0;
   transform: translate3d(0, 24px, 0) scale(0.985);
@@ -95,8 +100,8 @@
 
 [data-card-reveal].post-card-reveal.is-visible {
   opacity: 1;
-  transform: translateY(0) scale(1);
-  filter: blur(0) saturate(1);
+  transform: none;
+  filter: none;
   transition-delay: var(--card-reveal-delay, 0ms);
 }
 

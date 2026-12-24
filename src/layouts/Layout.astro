@@ -201,22 +201,6 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     opacity: 1;
   }
 
-  @keyframes fadeInSoft {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  .transition-fade {
-    animation: fadeInSoft 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-    animation-fill-mode: both;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .transition-fade {
-      animation: none;
-    }
-  }
-
   /* 路由等待只给页顶轻提示：不盖住内容、不拦截点击，读者可继续阅读或点其它链接 */
   .route-loading {
     position: fixed;
@@ -268,21 +252,3 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     }
   }
 </style>
-
-<script>
-  import '@utils/reveal';
-  import { onPageScoped } from '@utils/page-lifecycle';
-  import { onPageScroll } from '@utils/scroll';
-
-  onPageScoped(() => {
-    const bar = document.getElementById('global-progress-bar');
-    if (!bar || !/\/blog\/.+/.test(location.pathname)) return;
-    let last = -1;
-    onPageScroll(({ max, percent }) => {
-      bar.classList.toggle('is-visible', max > 0);
-      if (last === percent) return;
-      last = percent;
-      bar.style.transform = `scaleX(${percent / 100})`;
-    });
-  });
-</script>
