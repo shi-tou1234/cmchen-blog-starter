@@ -20,7 +20,8 @@
 ### 界面与交互
 - **响应式设计**：适配桌面端、平板和移动端
 - **主题系统**：明亮（暖纸色）/ 暗黑（暖深色）/ 跟随系统三种模式，切换时以按钮为圆心的圆形揭示过渡，尊重 `prefers-reduced-motion`
-- **字号调节**：正文字号 80%–150% 滑杆调节，偏好写入 localStorage
+- **字号调节**：正文字号 80%–150% 滑杆调节，偏好写入 localStorage；调整时以阅读线上的可见段落为锚点保持阅读位置，菜单支持 Esc 退出
+- **公式推导浮层**：桌面悬停或键盘聚焦、移动端点按公式弹出推导过程；Esc 或点击外部关闭，长推导在浮层内滚动不遮挡公式
 - **文章列表**：单列卡片，封面与文字共享连续画面，桌面端偶数张镜像、图文左右交替，手机端保持上图下文；封面按 610 / 768 / 1200 三档候选图输出，首屏两张直接绘制并提高抓取优先级，其余懒加载、错峰入场；无封面或图片加载失败时收拢为纯文字卡片；分类与封面解析统一在列表层完成，卡片组件只负责渲染
 - **移动归档**：标题正常换行、两行摘要直接显示，点击文章进入阅读；桌面保留悬停展开摘要，大屏触摸设备同样常显摘要
 - **阅读进度**：文章顶部进度条、浮动按钮进度环和目录百分比共用同一份滚动数据。图片加载或字号调整改变正文高度时，进度自动更新。
@@ -62,7 +63,7 @@
 
 ### 管理后台
 - **GitHub 集成**：通过 GitHub API 在线管理文章
-- **文章管理**：在线创建、编辑、删除文章
+- **文章管理**：在线创建、编辑、删除文章；列表与分类加载按目录树版本复用，刷新时只重读新增或改动的正文
 - **站点设置**：动态修改标题、头像、签名、关于、工具栏链接等
 - **安全配置**：JSON 文件访问密码保护
 - **数据导出**、**文章实时预览与回填**、**PDF 转图片**、**文件上传**
@@ -99,6 +100,8 @@ pnpm preview
 # 其他：pnpm check（类型检查）、pnpm lint（ESLint）、pnpm format（Prettier）
 # 在 Node.js 24 下运行后台 Markdown 读写回归测试
 pnpm test:posts
+# 后台列表版本缓存与增量刷新测试
+node --test script/post-summaries.test.mjs
 ```
 
 ## 目录结构（节选）
@@ -122,6 +125,8 @@ src/
 - [切页排版](src/utils/navigation-preload.ts)在过渡结束后从页尾逐帧恢复屏外内容，文章每帧 2 块，其他页面每帧 4 块。历史前进或后退、带锚点的导航及减弱动效模式跳过延迟排版。点击目录、页内链接或归档筛选时立即恢复剩余内容。
 - [滚动状态](src/utils/scroll.ts)由 `onPageScroll` 每帧统一分发。组件在 [onPageScoped](src/utils/page-lifecycle.ts) 中订阅，读取 `y`、`max`、`ratio` 或 `percent`。页面交换前清空订阅。正文尺寸变化由 `ResizeObserver` 触发重新测量，窗口缩放时也会刷新。
 - [目录标题](src/utils/post-toc.ts)按正文元素缓存。手机与桌面共用 768px 分界，修改时一并核对 [MobileFab](src/components/control/MobileFab.astro) 和 [PostToc](src/components/control/PostToc.astro)。
+- [后台列表缓存](src/utils/admin/post-summaries.ts)按路径与目录树 blob SHA 复用显示字段，只有版本变化的文章才重读正文；Contents API 或 CDN 兜底没有 SHA 时不缓存。缓存只在内存中，不保存正文与凭据。改完后运行 `node --test script/post-summaries.test.mjs`。
+- [字号调节](src/components/control/FontSizeControl.astro)以阅读线上的可见块为锚点（`elementsFromPoint`），拖动和松开都校正滚动；换页 `before-swap` 时中止旧页监听。[公式推导浮层](src/components/misc/DerivationPopup.astro)区分 `:focus-visible` 与点按，悬停与失焦统一走延迟收起，长推导在浮层内滚动。图片预览的键盘监听挂在 `pageSignal()` 上，换页自动释放。
 
 修改后用生产构建检查普通文章和公式长文。分别测试切页后静置与立即滚动，检查目录跳转、返回恢复、横竖屏切换和回顶。停在文章中段调整字号，确认顶部进度条与当前可见的进度控件同步更新。
 
