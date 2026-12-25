@@ -17,6 +17,15 @@ import "../../styles/motion.css"
     // 单一浮层实例（同时只显示一个）
     let popup: HTMLElement | null = null;
     let currentFormula: HTMLElement | null = null;
+    let hideTimer: number | undefined;
+
+    function scheduleHide(formula: HTMLElement, delay: number) {
+      if (currentFormula !== formula) return;
+      window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        if (currentFormula === formula && !popup?.matches(':hover, :focus-within')) hidePopup();
+      }, delay);
+    }
 
     function ensurePopup() {
       if (popup) return popup;
@@ -43,9 +52,12 @@ import "../../styles/motion.css"
       const el = ensurePopup();
       const rect = formula.getBoundingClientRect();
       const viewportWidth = window.innerWidth;
-      // 浮层宽度：与公式等宽，最小 320px，最大 90vw
-      const width = Math.max(Math.min(rect.width, viewportWidth * 0.9), 320);
+      // 窄屏优先保留两边空隙。
+      const width = Math.min(Math.max(rect.width, 320), viewportWidth * 0.9);
       el.style.width = `${width}px`;
+      // 长推导在浮层内滚动，不覆盖触发公式，方便再次点按收起。
+      const space = Math.max(rect.top, window.innerHeight - rect.bottom) - 14;
+      el.style.maxHeight = `min(60vh, ${Math.max(96, space)}px)`;
       // 定位到公式下方
       let top = rect.bottom + 6;
       let left = rect.left;
@@ -56,7 +68,7 @@ import "../../styles/motion.css"
       left = Math.max(8, left);
       // 下方溢出则显示在上方
       const popupHeight = el.offsetHeight || 200;
-      if (top + popupHeight > window.innerHeight - 8) {
+      if (top + popupHeight > window.innerHeight - 7) {
         top = Math.max(8, rect.top - popupHeight - 6);
       }
       el.style.top = `${top}px`;
@@ -64,6 +76,9 @@ import "../../styles/motion.css"
     }
 
     function showPopup(formula: HTMLElement, derivationBlock: HTMLElement) {
+      window.clearTimeout(hideTimer);
+      if (currentFormula === formula) return;
+      currentFormula?.setAttribute('aria-expanded', 'false');
       const el = ensurePopup();
       const body = el.children[1];
       if (body instanceof HTMLElement) {
@@ -81,6 +96,7 @@ import "../../styles/motion.css"
     }
 
     function hidePopup() {
+      window.clearTimeout(hideTimer);
       if (!popup) return;
       popup.classList.remove('is-visible');
       popup.setAttribute('aria-hidden', 'true');
@@ -145,24 +161,19 @@ import "../../styles/motion.css"
         formula.addEventListener('mouseleave', () => {
           window.clearTimeout(hoverTimer);
           // 延迟隐藏，给用户移到浮层的时间
-          window.setTimeout(() => {
-            if (!popup?.matches(':hover')) hidePopup();
-          }, 200);
+          scheduleHide(formula, 200);
         });
       }
 
-      // 桌面 + 触屏：focus 显示
+      // 鼠标和触屏会先聚焦再触发 click，避免同一次操作连续开关两次。
       formula.addEventListener('focus', () => {
-        showPopup(formula, block);
+        if (formula.matches(':focus-visible')) showPopup(formula, block);
       });
-      formula.addEventListener('blur', () => {
-        window.setTimeout(() => {
-          if (!popup?.matches(':focus-within')) hidePopup();
-        }, 150);
-      });
+      formula.addEventListener('blur', () => scheduleHide(formula, 150));
 
       // 触屏 + 鼠标：click 切换
       formula.addEventListener('click', (e) => {
+        window.clearTimeout(hoverTimer);
         e.stopPropagation();
         if (currentFormula === formula && popup?.classList.contains('is-visible')) {
           hidePopup();
@@ -193,6 +204,7 @@ import "../../styles/motion.css"
 
     // 下次换页/重新初始化时调用：摘掉本页挂的全局监听并移除浮层
     cleanup(() => {
+      window.clearTimeout(hideTimer);
       document.removeEventListener('click', handleDocClick);
       document.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('scroll', handleScroll);

@@ -18,7 +18,7 @@ interface Props {
    */
   import { createModalController, type ModalController } from "../../utils/modal";
   import { copyText } from "../../utils/copy";
-  import { onPageScoped } from "../../utils/page-lifecycle";
+  import { onPageScoped, pageSignal } from "../../utils/page-lifecycle";
   import "../../utils/markdown-cards";
 
   const copyButtonLabel = '复制代码';
@@ -459,7 +459,7 @@ interface Props {
         event.preventDefault();
         changeLightboxScale(-LIGHTBOX_ZOOM_STEP);
       }
-    });
+    }, { signal: pageSignal() });
 
     preview?.addEventListener('click', (event) => {
       event.stopPropagation();

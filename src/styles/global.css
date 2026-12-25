@@ -100,6 +100,12 @@
   transition-delay: var(--card-reveal-delay, 0ms);
 }
 
+/* 正文入场完成后恢复普通排版，长文不再为每个段落保留零值滤镜和变换。 */
+.markdown-content > [data-card-reveal].post-card-reveal.is-visible {
+  filter: none;
+  transform: none;
+}
+
 /* ===== 主题切换圆形揭示动画（配合 ThemeIcon.astro 的 View Transitions 逻辑）===== */
 
 /* 新旧快照正常叠放：旧主题静止在下，新主题以圆形裁剪在上扩散 */
