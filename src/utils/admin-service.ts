@@ -21,8 +21,9 @@ type ChangePasswordInput = {
   branch: string;
 };
 
-type BlogEntry = {
-  path: string;
+type ListedFile = { path: string; sha?: string };
+
+type BlogEntry = ListedFile & {
   slug: string;
   lang: string;
 };
@@ -745,10 +746,19 @@ export class AdminService {
     branch: string,
     allowReadonlyFallback = true,
   ): Promise<string[]> {
-    // 策略 1: Git Trees API
+    const entries = await this.listEntriesByPrefix(prefix, token, branch, allowReadonlyFallback);
+    return entries.map(entry => entry.path);
+  }
+
+  private async listEntriesByPrefix(
+    prefix: string,
+    token: string,
+    branch: string,
+    allowReadonlyFallback: boolean,
+  ): Promise<ListedFile[]> {
+    // 完整树中没有匹配项就是空目录，不要再从旧 CDN 清单恢复已删除的文章。
     try {
-      const files = await this.listByTreeApi(prefix, token, branch);
-      if (files.length > 0) return files;
+      return await this.listByTreeApi(prefix, token, branch);
     } catch (err) {
       console.warn("[admin] listFilesByPrefix: Trees API 失败，尝试下一策略:", err);
     }
@@ -756,14 +766,15 @@ export class AdminService {
     // 策略 2: Contents API
     try {
       const files = await this.listByContentsApi(prefix, token, branch);
-      if (files.length > 0) return files;
+      return files.map(path => ({ path }));
     } catch (err) {
       console.warn("[admin] listFilesByPrefix: Contents API 失败，尝试 CDN:", err);
     }
 
     // 策略 3: CDN（只读兜底，可能陈旧；危险操作可关掉）
     if (!allowReadonlyFallback) return [];
-    return this.listByCdn(prefix, branch);
+    const paths = await this.listByCdn(prefix, branch);
+    return paths.map(path => ({ path }));
   }
 
   /** Git Trees API 列文件（单次请求获取整棵树） */
@@ -771,7 +782,7 @@ export class AdminService {
     prefix: string,
     token: string,
     branch: string,
-  ): Promise<string[]> {
+  ): Promise<ListedFile[]> {
     const apiPath = this.repoApiPath(
       `/git/trees/${encodeURIComponent(branch)}?recursive=1`,
     );
@@ -780,7 +791,8 @@ export class AdminService {
     if (tree?.truncated === true) {
       throw new Error("目录树过大且结果被截断，无法安全确定删除范围");
     }
-    const items = Array.isArray(tree?.tree) ? tree.tree : [];
+    if (!Array.isArray(tree?.tree)) throw new Error("目录树响应不完整");
+    const items = tree.tree;
 
     return items
       .filter(
@@ -789,7 +801,7 @@ export class AdminService {
           typeof item?.path === "string" &&
           item.path.startsWith(prefix),
       )
-      .map((item: { path: string }) => item.path);
+      .map(({ path, sha }: ListedFile) => ({ path, sha }));
   }
 
   /** Contents API 递归遍历目录列文件 */
@@ -809,7 +821,7 @@ export class AdminService {
       try {
         const apiPath = `${this.contentsApiPath(currentPath)}?ref=${encodeURIComponent(branch)}`;
         const content = await this.githubRequest(apiPath, token);
-        if (!Array.isArray(content)) continue;
+        if (!Array.isArray(content)) throw new Error("目录内容响应不完整");
 
         for (const item of content) {
           if (!item || typeof item !== "object") continue;
@@ -893,19 +905,15 @@ export class AdminService {
     token: string,
     branch: string,
   ): Promise<BlogEntry[]> {
-    const files = await this.listFilesByPrefix(
-      "src/content/blog/",
-      token,
-      branch,
-    );
+    const files = await this.listEntriesByPrefix("src/content/blog/", token, branch, true);
 
     return files
-      .map((path: string) => {
+      .map(({ path, sha }) => {
         const matched = path.match(
           /^src\/content\/blog\/(.+)\/(zh-cn|en)\.md$/,
         );
         if (!matched) return null;
-        return { path, slug: matched[1], lang: matched[2] } as BlogEntry;
+        return { path, sha, slug: matched[1], lang: matched[2] } as BlogEntry;
       })
       .filter((entry): entry is BlogEntry => Boolean(entry))
       .sort((a, b) =>

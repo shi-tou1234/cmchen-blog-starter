@@ -3,7 +3,7 @@ const className = Astro.props.class;
 import { Icon } from "astro-icon/components";
 ---
 
-<button id="fontSizeToggle" title="调节字体大小" aria-label="调节字体大小" class={className}>
+<button id="fontSizeToggle" aria-controls="font-size-menu" aria-expanded="false" title="调节字体大小" aria-label="调节字体大小" class={className}>
     <Icon name="fa6-solid:text-height" class="w-4 h-4" />
 </button>
 
@@ -17,6 +17,7 @@ import { Icon } from "astro-icon/components";
         <input
             type="range"
             id="font-size-slider"
+            aria-label="正文字号"
             min="80"
             max="150"
             value="100"
@@ -46,6 +47,7 @@ import { Icon } from "astro-icon/components";
   const FONT_SIZE_KEY = 'blog-font-size';
   const DEFAULT_SIZE = 100;
   let _fontSizeAbortController = null;
+  let mountedSlider = null;
 
   function getFontSize() {
     let saved = null;
@@ -64,17 +66,15 @@ import { Icon } from "astro-icon/components";
   }
 
   function initFontSizeControl() {
-    if (_fontSizeAbortController) {
-      _fontSizeAbortController.abort();
-      _fontSizeAbortController = null;
-    }
-
     const fontSizeToggle = document.getElementById('fontSizeToggle');
     const fontSizeMenu = document.getElementById('font-size-menu');
     const fontSizeSlider = document.getElementById('font-size-slider');
     const fontSizeValue = document.getElementById('font-size-value');
     const fontSizeReset = document.getElementById('font-size-reset');
 
+    if (mountedSlider && mountedSlider === fontSizeSlider) return;
+    _fontSizeAbortController?.abort();
+    mountedSlider = fontSizeSlider;
     if (!fontSizeToggle || !fontSizeMenu || !fontSizeSlider) return;
 
     _fontSizeAbortController = new AbortController();
@@ -85,41 +85,48 @@ import { Icon } from "astro-icon/components";
     fontSizeSlider.value = String(currentSize);
     if (fontSizeValue) fontSizeValue.textContent = currentSize + '%';
 
+    let appliedSize = currentSize;
     let pendingSize = currentSize;
     let sizeFrame = 0;
 
     function getReadingAnchor() {
       const header = document.getElementById('main-header');
       const lineY = (header ? header.getBoundingClientRect().height : 0) + 24;
-      const candidates = document.querySelectorAll('.markdown-content p, .markdown-content h2, .markdown-content h3, .markdown-content li');
-      let best = null;
-      let bestDistance = Infinity;
-      candidates.forEach(function(el) {
-        const rect = el.getBoundingClientRect();
-        if (rect.bottom < lineY) return;
-        const distance = Math.abs(rect.top - lineY);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = el;
+      const article = document.querySelector('.markdown-content');
+      if (!article) return null;
+      const rect = article.getBoundingClientRect();
+      if (rect.top > lineY || rect.bottom < lineY) return null;
+      // 在阅读线命中可见段落，避免拖动滑块时对全文逐段测量。
+      const x = rect.left + rect.width / 2;
+      for (const y of [lineY, lineY + 12, lineY + 32]) {
+        for (const element of document.elementsFromPoint(x, y)) {
+          const anchor = element.closest('p, h2, h3, li, pre, blockquote, table, figure');
+          if (anchor && article.contains(anchor)) return anchor;
         }
-      });
-      return best;
+      }
+      return null;
     }
 
-    // 拖动时按帧合并版式写入，并用当前阅读锚点抵消字号变化造成的位移
+    function resize(value) {
+      if (appliedSize === value) return;
+      const anchor = getReadingAnchor();
+      const before = anchor ? anchor.getBoundingClientRect().top : 0;
+      applyFontSize(value);
+      appliedSize = value;
+      if (!anchor) return;
+      const delta = anchor.getBoundingClientRect().top - before;
+      if (Math.abs(delta) > 0.5) window.scrollBy({ top: delta, behavior: 'instant' });
+    }
+
+    signal.addEventListener('abort', () => cancelAnimationFrame(sizeFrame), { once: true });
+
     function scheduleFontSize(value) {
       pendingSize = value;
       if (fontSizeValue) fontSizeValue.textContent = value + '%';
       if (sizeFrame) return;
       sizeFrame = requestAnimationFrame(function() {
         sizeFrame = 0;
-        const anchor = getReadingAnchor();
-        const before = anchor ? anchor.getBoundingClientRect().top : 0;
-        applyFontSize(pendingSize);
-        if (anchor) {
-          const after = anchor.getBoundingClientRect().top;
-          if (Math.abs(after - before) > 0.5) window.scrollBy(0, after - before);
-        }
+        resize(pendingSize);
       });
     }
 
@@ -128,7 +135,7 @@ import { Icon } from "astro-icon/components";
         cancelAnimationFrame(sizeFrame);
         sizeFrame = 0;
       }
-      applyFontSize(value);
+      resize(value);
       try {
         localStorage.setItem(FONT_SIZE_KEY, String(value));
       } catch (_error) {
@@ -140,12 +147,13 @@ import { Icon } from "astro-icon/components";
 
     function closeMenu() {
       fontSizeMenu.classList.add('hidden');
+      fontSizeToggle.setAttribute('aria-expanded', 'false');
     }
 
     function openMenu() {
       fontSizeMenu.classList.remove('hidden');
-      const current = getFontSize();
-      applyFontSize(current);
+      fontSizeToggle.setAttribute('aria-expanded', 'true');
+      const current = appliedSize;
       fontSizeSlider.value = String(current);
       if (fontSizeValue) fontSizeValue.textContent = current + '%';
     }
@@ -174,6 +182,13 @@ import { Icon } from "astro-icon/components";
       }, { signal: signal });
     }
 
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' && !fontSizeMenu.classList.contains('hidden')) {
+        closeMenu();
+        fontSizeToggle.focus({ preventScroll: true });
+      }
+    }, { signal: signal });
+
     document.addEventListener('click', function(e) {
       if (!fontSizeToggle.contains(e.target) && !fontSizeMenu.contains(e.target)) {
         closeMenu();
@@ -182,6 +197,10 @@ import { Icon } from "astro-icon/components";
   }
 
   document.addEventListener('astro:page-load', initFontSizeControl);
+  document.addEventListener('astro:before-swap', () => {
+    _fontSizeAbortController?.abort();
+    mountedSlider = null;
+  });
   document.addEventListener('astro:after-swap', initFontSizeControl);
 
   if (document.readyState === 'loading') {

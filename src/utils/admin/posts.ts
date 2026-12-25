@@ -27,6 +27,7 @@ import {
   normalizeSlug,
   toIsoDateTime,
 } from "./core";
+import { cachedSummary, loadPostSummaries, type SummaryCache } from "./post-summaries";
 import type { MarkdownPost } from "./post-markdown";
 import {
   CATEGORY_OPTIONS_LIMIT,
@@ -218,6 +219,8 @@ let editorEpoch = 0;
 let lastEditorDraftRevision = "";
 let editorLoadId = 0;
 let postListId = 0;
+let postSummaries: SummaryCache = new Map();
+let summaryBranch = "";
 let editorFrontmatter = "";
 let activePostVersion: {
   path: string; branch: string; sha?: string; rawFrontmatter: string; draft: boolean;
@@ -445,7 +448,7 @@ function getPreviewAssetBase(): string {
 }
 
 // debounce 工具：flush 用于切页签、跳出预览、离开页面时立即落盘
-function debounce<T extends (...args: any[]) => void>(fn: T, wait: number) {
+function debounce<T extends (..._args: any[]) => void>(fn: T, wait: number) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastArgs: any[] = [];
   const wrapped = (...args: any[]) => {
@@ -715,17 +718,19 @@ function markdownToDraft(post: MarkdownPost) {
 }
 
 async function loadCategoryOptions(
-  entries: { path: string; slug: string; lang: string }[],
+  entries: { path: string; sha?: string }[],
+  isCurrent: () => boolean,
   onEntryParsed: (_path: string, _meta: PostListItemMeta) => void
 ) {
   const token = getToken();
   const branch = getBranch();
   if (!token || !entries.length) {
+    postSummaries.clear();
     renderCategoryOptions({ topLevelCategories: [], subcategoriesByRoot: {} });
     return;
   }
 
-  // 缓存命中时，仅复用分类元数据；列表项的标题/日期/置顶信息仍需逐篇拉取（轻量回填）
+  // 优先显示已有分类，列表读完后用本次完整结果更新。
   let cacheHit = false;
   try {
     const cached = localStorage.getItem(CATEGORY_CACHE_KEY);
@@ -741,15 +746,17 @@ async function loadCategoryOptions(
   try {
     const { parsePostMarkdown } = await import("./post-markdown");
     const categorySet = new Set<string>();
-    const subcategoriesByRoot: Record<string, Set<string>> = {};
+    const subcategoriesByRoot: Record<string, Set<string>> = Object.create(null);
 
-    const CONCURRENCY = 6;
-    const entryQueue = [...entries];
-    const processEntry = async (entry: { path: string; slug: string; lang: string }) => {
-      try {
-        const meta = await getFileMeta(entry.path, token, branch, true);
-        const post = parsePostMarkdown(decodeFileContent(meta?.content || ""));
-        const cats = post.categories;
+    const { next, complete } = await loadPostSummaries(
+      entries, postSummaries, isCurrent,
+      async path => {
+        const meta = await getFileMeta(path, token, branch, true);
+        if (typeof meta?.content !== "string") throw new Error("无法读取文章");
+        const { title, pubDate, pinned, draft, categories } = parsePostMarkdown(decodeFileContent(meta.content));
+        return { sha: meta.sha, summary: { title, pubDate, pinned, draft, categories } };
+      },
+      (path, { title, pubDate, pinned, draft, categories: cats }, reused) => {
         const rootCategory = cats[0];
         if (rootCategory) {
           categorySet.add(rootCategory);
@@ -761,26 +768,12 @@ async function loadCategoryOptions(
             subcategoriesByRoot[parent].add(child);
           }
         }
-        // 回填列表项的标题/日期/置顶信息
-        const { title, pubDate, pinned, draft } = post;
-        onEntryParsed(entry.path, { title, pubDate, pinned, draft, category: rootCategory });
-      } catch (err) { console.warn("[admin] 单篇文章分类提取失败:", entry?.path, err); }
-    };
-    const entryWorkers: Promise<void>[] = [];
-    const runEntryWorker = async () => {
-      while (entryQueue.length > 0) {
-        const entry = entryQueue.shift();
-        if (!entry) break;
-        await processEntry(entry);
-      }
-    };
-    for (let i = 0; i < Math.min(CONCURRENCY, entries.length); i++) {
-      entryWorkers.push(runEntryWorker());
-    }
-    await Promise.all(entryWorkers);
-
-    // 缓存未命中时才写入；命中时跳过避免覆盖未拉取到的完整分类
-    if (!cacheHit) {
+        if (!reused) onEntryParsed(path, { title, pubDate, pinned, draft, category: rootCategory });
+      },
+    );
+    if (!isCurrent()) return;
+    postSummaries = next;
+    if (complete || !cacheHit) {
       const categoryMeta = {
         topLevelCategories: Array.from(categorySet),
         subcategoriesByRoot: Object.fromEntries(
@@ -788,6 +781,7 @@ async function loadCategoryOptions(
         ),
       };
       renderCategoryOptions(categoryMeta);
+      if (!complete) return;
       try {
         localStorage.setItem(CATEGORY_CACHE_KEY, JSON.stringify({
           branch,
@@ -799,7 +793,7 @@ async function loadCategoryOptions(
     }
   } catch (err) {
     console.warn("[admin] 加载分类选项失败:", err);
-    if (!cacheHit) renderCategoryOptions({ topLevelCategories: [], subcategoriesByRoot: {} });
+    if (isCurrent() && !cacheHit) renderCategoryOptions({ topLevelCategories: [], subcategoriesByRoot: {} });
   }
 }
 
@@ -876,6 +870,10 @@ export async function loadPostList({ background = false } = {}) {
   const request = ++postListId;
   const isCurrent = () => request === postListId && getBranch() === branch && getToken() === token;
 
+  if (!token || branch !== summaryBranch) {
+    postSummaries.clear();
+    summaryBranch = branch;
+  }
   if (!token) {
     if (selectEl) selectEl.innerHTML = "";
     setMsg(msgEl, "请先填写 GitHub Token 后再加载文章列表", true);
@@ -884,7 +882,7 @@ export async function loadPostList({ background = false } = {}) {
 
   if (!background) setMsg(msgEl, "加载文章列表中...");
   saveGitHubDraft();
-  let entries: { path: string; slug: string; lang: string }[] = [];
+  let entries: Awaited<ReturnType<typeof listBlogMarkdownEntries>>;
   try {
     entries = await listBlogMarkdownEntries(token, branch);
   } catch (err: any) {
@@ -915,7 +913,8 @@ export async function loadPostList({ background = false } = {}) {
       selectEl.appendChild(empty);
     } else {
       entries.forEach((entry) => {
-        const item = renderPostListItem(entry);
+        const summary = cachedSummary(postSummaries, entry);
+        const item = renderPostListItem(entry, summary && { ...summary, category: summary.categories[0] });
         item.dataset.slug = entry.slug;
         item.dataset.lang = entry.lang;
         selectEl.appendChild(item);
@@ -925,7 +924,7 @@ export async function loadPostList({ background = false } = {}) {
 
   setSelectedPostPath(selectedPath);
   if (!background) setMsg(msgEl, `已加载 ${entries.length} 篇文章`);
-  await loadCategoryOptions(entries, (path, meta) => {
+  await loadCategoryOptions(entries, isCurrent, (path, meta) => {
     if (isCurrent()) updatePostListItem(path, meta);
   });
 }
