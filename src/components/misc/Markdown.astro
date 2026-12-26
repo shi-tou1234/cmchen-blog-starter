@@ -111,9 +111,10 @@ interface Props {
 
     if (counter) {
       const total = lightboxState.currentImages.length;
-      counter.textContent = total > 0 && lightboxState.currentIndex >= 0
+      const value = total > 0 && lightboxState.currentIndex >= 0
         ? `${lightboxState.currentIndex + 1} / ${total}`
         : '';
+      if (counter.textContent !== value) counter.textContent = value;
     }
 
     if (prevButton) {
@@ -134,7 +135,8 @@ interface Props {
 
     if (zoomResetButton) {
       zoomResetButton.disabled = lightboxState.scale === LIGHTBOX_MIN_SCALE;
-      zoomResetButton.textContent = `${Math.round(lightboxState.scale * 100)}%`;
+      const value = `${Math.round(lightboxState.scale * 100)}%`;
+      if (zoomResetButton.textContent !== value) zoomResetButton.textContent = value;
     }
   }
 
@@ -156,13 +158,13 @@ interface Props {
     clampLightboxTranslation(lightbox);
 
     preview.style.transform = `translate3d(${lightboxState.translateX}px, ${lightboxState.translateY}px, 0) scale(${lightboxState.scale})`;
-    preview.classList.toggle('is-panning', lightboxState.isDragging);
+    preview.classList.toggle('is-panning', lightboxState.pointers.size > 0);
     preview.classList.toggle('is-zoomed', lightboxState.scale > 1);
     preview.style.cursor = lightboxState.scale > 1
       ? (lightboxState.isDragging ? 'grabbing' : 'grab')
       : 'zoom-in';
     content.classList.toggle('is-zoomed', lightboxState.scale > 1);
-    syncLightboxControls(lightbox);
+    if (!lightboxState.isDragging) syncLightboxControls(lightbox);
   }
 
   function resetLightboxZoom(lightbox: HTMLElement) {
@@ -225,6 +227,14 @@ interface Props {
     if (lightboxState.pointers.size < 2) {
       lightboxState.pinchStartDistance = 0;
     }
+    if (lightboxState.pointers.size === 1 && lightboxState.scale > 1) {
+      const [point] = lightboxState.pointers.values();
+      lightboxState.dragStartX = point.x;
+      lightboxState.dragStartY = point.y;
+      lightboxState.dragOriginX = lightboxState.translateX;
+      lightboxState.dragOriginY = lightboxState.translateY;
+      lightboxState.isDragging = true;
+    }
     if (lightboxState.pointers.size === 0) {
       lightboxState.isDragging = false;
     }
@@ -282,7 +292,27 @@ interface Props {
     const nextIndex = lightboxState.currentIndex + step;
     if (nextIndex < 0 || nextIndex >= lightboxState.currentImages.length) return;
 
+    const { preview } = getLightboxElements(lightbox);
+    // 切图从新图的原始比例开始，避免上一张的放大或平移过渡延续到新图。
+    if (preview) {
+      preview.classList.add('is-switching');
+      preview.getAnimations().forEach(animation => animation.cancel());
+    }
     updateLightboxImage(lightbox, lightboxState.currentImages[nextIndex]);
+    if (!preview) return;
+    const src = preview.src;
+    const reveal = () => {
+      if (preview.src !== src || !preview.classList.contains('is-switching')) return;
+      preview.classList.remove('is-switching');
+      if (!preview.isConnected || !lightbox.classList.contains('is-open') || lightboxState.pointers.size ||
+          matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const style = getComputedStyle(preview);
+      preview.animate([{ opacity: .6, translate: `${step * 10}px 0` }, { opacity: 1, translate: 'none' }], {
+        duration: parseFloat(style.getPropertyValue('--motion-enter')),
+        easing: style.getPropertyValue('--motion-ease').trim(),
+      });
+    };
+    preview.decode().then(reveal, reveal);
   }
 
   function changeLightboxScale(step: number) {
@@ -307,7 +337,7 @@ interface Props {
       img.classList.add('markdown-image-loaded');
     };
 
-    if (img.complete && img.naturalWidth > 0) {
+    if (img.complete) {
       markLoaded();
       return;
     }
@@ -324,11 +354,12 @@ interface Props {
       scrollLockKey: 'lightbox',
       initialFocus: () => closeButton ?? preview,
       onClose: () => {
-        resetLightboxZoom(lightbox);
+        preview?.classList.remove('is-switching');
+        lightboxState.pointers.clear();
+        lightboxState.isDragging = false;
         lightboxState.activeImage = null;
         lightboxState.currentImages = [];
         lightboxState.currentIndex = -1;
-        syncLightboxControls(lightbox);
       },
     });
   }
@@ -476,8 +507,12 @@ interface Props {
       zoomLightboxToPoint(lightbox, nextScale, event.clientX, event.clientY);
     });
 
+    let wheelTimer: number;
     preview?.addEventListener('wheel', (event) => {
       event.preventDefault();
+      preview.classList.add('is-wheeling');
+      window.clearTimeout(wheelTimer);
+      wheelTimer = window.setTimeout(() => preview.classList.remove('is-wheeling'), 100);
       const delta = event.deltaY < 0 ? 0.25 : -0.25;
       zoomLightboxToPoint(lightbox, lightboxState.scale + delta, event.clientX, event.clientY);
     }, { passive: false });
@@ -485,6 +520,7 @@ interface Props {
     preview?.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
 
+      preview.getAnimations().forEach(animation => animation.cancel());
       preview.setPointerCapture?.(event.pointerId);
       lightboxState.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
@@ -537,14 +573,15 @@ interface Props {
     });
 
     const handlePointerRelease = (event: PointerEvent) => {
-      preview?.releasePointerCapture?.(event.pointerId);
+      if (!lightboxState.pointers.has(event.pointerId)) return;
+      if (preview?.hasPointerCapture(event.pointerId)) preview.releasePointerCapture(event.pointerId);
       releasePointer(event.pointerId);
       updateLightboxTransform(lightbox);
     };
 
     preview?.addEventListener('pointerup', handlePointerRelease);
     preview?.addEventListener('pointercancel', handlePointerRelease);
-    preview?.addEventListener('pointerleave', handlePointerRelease);
+    preview?.addEventListener('lostpointercapture', handlePointerRelease);
 
     content?.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -604,8 +641,12 @@ interface Props {
     if (!(button instanceof HTMLButtonElement)) return;
 
     button.dataset.copyState = state;
-    button.textContent = state === 'copied' ? copyDoneLabel : copyButtonLabel;
-    button.setAttribute('aria-label', state === 'copied' ? copyDoneLabel : copyButtonLabel);
+    const label = state === 'copied' ? copyDoneLabel : state === 'error' ? copyErrorLabel : copyButtonLabel;
+    const text = document.createElement('span');
+    text.textContent = label;
+    button.replaceChildren(text);
+    button.setAttribute('aria-label', label);
+    button.title = label;
   }
 
   /** 给每个代码块追加「复制」按钮：复制成功短暂显示「已复制」，失败显示「复制失败」后恢复 */
@@ -625,9 +666,6 @@ interface Props {
       const copyButton = document.createElement('button');
       copyButton.type = 'button';
       copyButton.className = 'markdown-code-copy-button';
-      copyButton.textContent = copyButtonLabel;
-      copyButton.setAttribute('aria-label', copyButtonLabel);
-      copyButton.setAttribute('title', copyButtonLabel);
 
       let resetTimer: number | null = null;
 
@@ -637,7 +675,6 @@ interface Props {
 
         const copied = await copyText(codeText, copyButton);
         updateCopyButtonState(copyButton, copied ? 'copied' : 'error');
-        if (!copied) copyButton.textContent = copyErrorLabel;
 
         if (resetTimer) {
           clearTimeout(resetTimer);
@@ -645,12 +682,12 @@ interface Props {
 
         resetTimer = window.setTimeout(() => {
           updateCopyButtonState(copyButton, 'idle');
-          copyButton.setAttribute('title', copyButtonLabel);
         }, 1400);
       });
 
       pre.appendChild(copyButton);
-      updateCopyButtonState(copyButton, 'idle');
+      copyButton.textContent = copyButtonLabel;
+      copyButton.title = copyButtonLabel;
     });
   }
 
@@ -694,7 +731,7 @@ interface Props {
 
 <style is:global>
   .markdown-content img {
-    transition: opacity .25s ease;
+    transition: opacity var(--enter);
   }
 
   .markdown-content img.markdown-image-previewable {
@@ -716,7 +753,7 @@ interface Props {
     padding: 0;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.25s ease;
+    transition: opacity var(--exit);
   }
 
   .markdown-image-lightbox[hidden] {
@@ -724,6 +761,7 @@ interface Props {
   }
 
   .markdown-image-lightbox.is-open {
+    transition: opacity var(--enter);
     opacity: 1;
     pointer-events: auto;
   }
@@ -783,7 +821,7 @@ interface Props {
     border: 1px solid rgba(255, 255, 255, 0.18);
     background: rgba(17, 17, 17, 0.52);
     color: #fff;
-    transition: transform 0.2s ease, background 0.2s ease, opacity 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+    transition: transform var(--enter), background-color var(--feedback), opacity var(--enter), border-color var(--feedback), box-shadow var(--feedback), color var(--feedback);
   }
 
   .markdown-image-lightbox__action-btn {
@@ -797,6 +835,8 @@ interface Props {
     font-size: 1rem;
     font-weight: 700;
   }
+
+  .markdown-image-lightbox__zoom-label, .markdown-image-lightbox__counter { font-variant-numeric: tabular-nums; }
 
   .markdown-image-lightbox__zoom-label {
     min-width: 4.5rem;
@@ -872,14 +912,13 @@ interface Props {
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
     background: rgba(255, 255, 255, 0.04);
     transform-origin: center center;
-    transition: transform 0.18s ease;
-    will-change: transform;
+    transition: transform var(--enter);
     touch-action: none;
     user-select: none;
     -webkit-user-drag: none;
   }
 
-  .markdown-image-lightbox__image.is-panning {
+  .markdown-image-lightbox__image:is(.is-panning, .is-wheeling, .is-switching) {
     transition: none;
   }
 
@@ -918,7 +957,7 @@ interface Props {
   .markdown-image-lightbox__close svg,
   .markdown-image-lightbox__action-btn,
   .markdown-image-lightbox__nav svg {
-    transition: filter 0.2s ease, transform 0.2s ease;
+    transition: filter var(--enter), transform var(--enter);
   }
 
   .markdown-image-lightbox__close:hover svg,
@@ -977,25 +1016,11 @@ interface Props {
   }
 
   .markdown-content img.markdown-image-loading {
-    opacity: 0;
-    background: linear-gradient(90deg,
-      var(--hover-bg-color) 25%,
-      color-mix(in srgb, var(--hover-bg-color) 70%, white) 37%,
-      var(--hover-bg-color) 63%
-    );
-    background-size: 300% 100%;
-    animation: markdown-image-skeleton 1.2s ease-in-out infinite;
+    opacity: .35;
+    background-color: var(--hover-bg-color);
   }
 
-  .markdown-content img.markdown-image-loaded {
-    opacity: 1;
-    animation: none;
-  }
-
-  @keyframes markdown-image-skeleton {
-    0% { background-position: 100% 50%; }
-    100% { background-position: 0 50%; }
-  }
+  .markdown-content img.markdown-image-loaded { opacity: 1; }
 
   /* ===== 脚注样式（参考 Momo 26.6.2，变量适配本博客主题） ===== */
   .markdown-content section[data-footnotes] .sr-only {
@@ -1066,7 +1091,7 @@ interface Props {
     color: var(--link-color) !important;
     text-decoration: none !important;
     margin-left: 0;
-    transition: transform 0.2s ease;
+    transition: transform var(--enter);
   }
 
   .markdown-content section[data-footnotes] a[data-footnote-backref]:hover {
@@ -1101,7 +1126,7 @@ interface Props {
     font-weight: 600;
     padding: 0 1px;
     text-decoration: none !important;
-    transition: color 0.2s ease;
+    transition: color var(--feedback);
   }
 
   .markdown-content sup a[data-footnote-ref]::before {

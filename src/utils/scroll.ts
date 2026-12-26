@@ -41,3 +41,15 @@ export function onPageScroll(update: ScrollListener) {
   listeners.add(update);
   schedule();
 }
+
+/** 转动已绘制的两个半圆，避免逐帧修改 SVG 描边触发长文重绘。 */
+export function readingRing(button: HTMLElement) {
+  const [right, left] = button.querySelectorAll<SVGSVGElement>('.reading-ring > span > svg');
+  let previous = 0;
+  return (ratio: number) => {
+    if (ratio === previous) return;
+    if (ratio <= .5 || previous < .5) right.style.transform = `rotate(${Math.min(0, ratio * 360 - 180)}deg)`;
+    if (ratio >= .5 || previous > .5) left.style.transform = `rotate(${Math.max(-180, ratio * 360 - 360)}deg)`;
+    previous = ratio;
+  };
+}

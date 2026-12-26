@@ -177,8 +177,8 @@ const tabs = [
     cursor: pointer;
     background: transparent;
     text-decoration: none;
-    transition: background 0.32s cubic-bezier(0.23, 1, 0.320, 1),
-                border-color 0.32s cubic-bezier(0.23, 1, 0.320, 1);
+    transition: background-color var(--feedback),
+                border-color var(--feedback);
   }
 
   .admin-topbar-link:hover {
@@ -216,8 +216,8 @@ const tabs = [
     cursor: pointer;
     text-align: left;
     width: 100%;
-    transition: background 0.32s cubic-bezier(0.23, 1, 0.320, 1),
-                color 0.32s cubic-bezier(0.23, 1, 0.320, 1);
+    transition: background-color var(--feedback),
+                color var(--feedback);
   }
 
   .admin-tab-btn:hover {
@@ -242,14 +242,10 @@ const tabs = [
     min-width: 0;
   }
 
-  .admin-panel-content {
-    animation: admin-panel-fade 0.32s cubic-bezier(0.23, 1, 0.320, 1);
+  .admin-panel-content, .admin-subpanel, .admin-message:not(:empty) {
+    animation: content-in var(--feedback);
   }
-
-  @keyframes admin-panel-fade {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
+  .admin-message { transition: color var(--feedback); }
 
   /* 移动端：侧边栏改为顶部水平滚动 Tab */
   @media (max-width: 767px) {

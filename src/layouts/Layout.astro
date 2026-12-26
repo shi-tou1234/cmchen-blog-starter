@@ -191,30 +191,15 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     transform-origin: left center;
     background: linear-gradient(90deg, var(--link-color), color-mix(in srgb, var(--link-color) 60%, var(--text-color)));
     z-index: var(--z-top);
-    transition: transform 0.1s linear;
+    transition: opacity var(--feedback);
     pointer-events: none;
     opacity: 0;
     box-shadow: 0 0 18px color-mix(in srgb, var(--link-color) 28%, transparent);
   }
 
   .global-progress-bar.is-visible {
+    will-change: transform;
     opacity: 1;
-  }
-
-  @keyframes fadeInSoft {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  .transition-fade {
-    animation: fadeInSoft 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-    animation-fill-mode: both;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .transition-fade {
-      animation: none;
-    }
   }
 
   /* 路由等待只给页顶轻提示：不盖住内容、不拦截点击，读者可继续阅读或点其它链接 */
@@ -236,6 +221,10 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
     font-size: 0.8rem;
     box-shadow: 0 2px 12px var(--shadow-color);
     pointer-events: none;
+  }
+
+  .route-loading:not([hidden]), .route-loading a:not([hidden]) {
+    animation: content-in var(--feedback);
   }
 
   .route-loading[hidden] {

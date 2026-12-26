@@ -7,9 +7,9 @@ import { Icon } from "astro-icon/components";
     <Icon name="fa6-solid:text-height" class="w-4 h-4" />
 </button>
 
-<div id="font-size-menu" class="hidden absolute right-0 mt-2 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg shadow-[0_8px_24px_var(--shadow-color)] z-[var(--z-header)] p-4 w-[220px] max-w-[calc(100vw-1rem)]">
+<div id="font-size-menu" inert class="absolute right-0 mt-2 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg shadow-[0_8px_24px_var(--shadow-color)] z-[var(--z-header)] p-4 w-[220px] max-w-[calc(100vw-1rem)]">
     <div class="flex items-center justify-between mb-2">
-        <span class="text-xs text-[var(--text-color)]/70">字体大小</span>
+        <span id="font-size-sample" class="text-xs text-[var(--text-color)]/70">字体大小</span>
         <span id="font-size-value" class="text-xs font-bold text-[var(--link-color)]">100%</span>
     </div>
     <div class="flex items-center gap-2">
@@ -26,7 +26,7 @@ import { Icon } from "astro-icon/components";
                    [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4
                    [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--link-color)]
                    [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:transition-transform
-                   [&::-webkit-slider-thumb]:duration-200 [&::-webkit-slider-thumb]:hover:scale-110
+                   [&::-webkit-slider-thumb]:duration-100 [&::-webkit-slider-thumb]:hover:scale-110
                    [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:rounded-full
                    [&::-moz-range-thumb]:bg-[var(--link-color)] [&::-moz-range-thumb]:cursor-pointer
                    [&::-moz-range-thumb]:border-none"
@@ -34,7 +34,7 @@ import { Icon } from "astro-icon/components";
         <span class="text-sm text-[var(--text-color)]/60">A</span>
     </div>
     <div class="flex justify-start mt-2">
-        <button id="font-size-reset" class="text-xs px-2 py-1 rounded border border-[var(--border-color)] hover:bg-[var(--hover-bg-color)] transition-all duration-200">还原默认</button>
+        <button id="font-size-reset" class="text-xs px-2 py-1 rounded border border-[var(--border-color)] hover:bg-[var(--hover-bg-color)]">还原默认</button>
     </div>
 </div>
 
@@ -42,7 +42,7 @@ import { Icon } from "astro-icon/components";
 (function() {
   /**
    * 正文字号调节：滑杆范围 80%–150%，写入根元素 --font-size-scale 并持久化到 localStorage。
-   * 拖动时按帧合并写入，并用当前阅读锚点抵消字号变化引起的版面位移；存储不可用时仅本次会话生效。
+   * 长文拖动时先预览样字，松手排版一次，并用当前阅读锚点抵消字号变化引起的版面位移；存储不可用时仅本次会话生效。
    */
   const FONT_SIZE_KEY = 'blog-font-size';
   const DEFAULT_SIZE = 100;
@@ -85,6 +85,10 @@ import { Icon } from "astro-icon/components";
     fontSizeSlider.value = String(currentSize);
     if (fontSizeValue) fontSizeValue.textContent = currentSize + '%';
 
+    const sample = document.getElementById('font-size-sample');
+    const article = document.querySelector('.markdown-content');
+    // 数学长文可能有十万级子节点。拖动只缩放样字，提交时再重排全文。
+    const previewOnly = article && (article.childElementCount > 160 || article.querySelectorAll('.katex').length > 60);
     let appliedSize = currentSize;
     let pendingSize = currentSize;
     let sizeFrame = 0;
@@ -92,15 +96,14 @@ import { Icon } from "astro-icon/components";
     function getReadingAnchor() {
       const header = document.getElementById('main-header');
       const lineY = (header ? header.getBoundingClientRect().height : 0) + 24;
-      const article = document.querySelector('.markdown-content');
       if (!article) return null;
       const rect = article.getBoundingClientRect();
       if (rect.top > lineY || rect.bottom < lineY) return null;
       // 在阅读线命中可见段落，避免拖动滑块时对全文逐段测量。
       const x = rect.left + rect.width / 2;
-      for (const y of [lineY, lineY + 12, lineY + 32]) {
+      for (const y of [lineY, lineY + 12, lineY + 32, lineY + 64, lineY - 12]) {
         for (const element of document.elementsFromPoint(x, y)) {
-          const anchor = element.closest('p, h2, h3, li, pre, blockquote, table, figure');
+          const anchor = element.closest('p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, table, figure');
           if (anchor && article.contains(anchor)) return anchor;
         }
       }
@@ -121,9 +124,10 @@ import { Icon } from "astro-icon/components";
     signal.addEventListener('abort', () => cancelAnimationFrame(sizeFrame), { once: true });
 
     function scheduleFontSize(value) {
+      if (sample) sample.style.scale = String(value / 100);
       pendingSize = value;
       if (fontSizeValue) fontSizeValue.textContent = value + '%';
-      if (sizeFrame) return;
+      if (previewOnly || sizeFrame) return;
       sizeFrame = requestAnimationFrame(function() {
         sizeFrame = 0;
         resize(pendingSize);
@@ -135,6 +139,7 @@ import { Icon } from "astro-icon/components";
         cancelAnimationFrame(sizeFrame);
         sizeFrame = 0;
       }
+      if (sample) sample.style.scale = String(value / 100);
       resize(value);
       try {
         localStorage.setItem(FONT_SIZE_KEY, String(value));
@@ -146,12 +151,13 @@ import { Icon } from "astro-icon/components";
     }
 
     function closeMenu() {
-      fontSizeMenu.classList.add('hidden');
+      fontSizeMenu.inert = true;
       fontSizeToggle.setAttribute('aria-expanded', 'false');
     }
 
     function openMenu() {
-      fontSizeMenu.classList.remove('hidden');
+      fontSizeMenu.inert = false;
+      if (sample) sample.style.scale = String(appliedSize / 100);
       fontSizeToggle.setAttribute('aria-expanded', 'true');
       const current = appliedSize;
       fontSizeSlider.value = String(current);
@@ -160,7 +166,7 @@ import { Icon } from "astro-icon/components";
 
     fontSizeToggle.addEventListener('click', function(e) {
       e.stopPropagation();
-      if (fontSizeMenu.classList.contains('hidden')) {
+      if (fontSizeMenu.inert) {
         openMenu();
       } else {
         closeMenu();
@@ -183,7 +189,7 @@ import { Icon } from "astro-icon/components";
     }
 
     document.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape' && !fontSizeMenu.classList.contains('hidden')) {
+      if (e.key === 'Escape' && !fontSizeMenu.inert) {
         closeMenu();
         fontSizeToggle.focus({ preventScroll: true });
       }
@@ -218,6 +224,19 @@ import { Icon } from "astro-icon/components";
 </script>
 
 <style>
+#font-size-sample { transform-origin: left center; }
+#font-size-value { font-variant-numeric: tabular-nums; }
+#font-size-menu {
+  transform-origin: top right;
+  transition: opacity var(--enter), scale var(--enter), visibility 0s;
+}
+#font-size-menu[inert] {
+  opacity: 0;
+  scale: .97;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity var(--exit), scale var(--exit), visibility 0s var(--motion-exit);
+}
 @media (max-width: 379px) {
   #font-size-menu {
     position: fixed;

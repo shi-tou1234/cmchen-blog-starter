@@ -1,4 +1,5 @@
 ---
+import ReadingRing from './ReadingRing.astro';
 import headerContact from "@/data/header-contact";
 // 移动端收拢式浮动按钮（FAB）
 // 替代顶部栏汉堡按钮 + 博文页右侧浮动按钮簇：
@@ -9,10 +10,7 @@ import headerContact from "@/data/header-contact";
 
 <div id="mobile-fab">
   <button id="mobile-fab-trigger" type="button" aria-controls="mobile-fab-items" aria-expanded="false" aria-label="展开快捷操作">
-    <svg class="mobile-fab-ring" viewBox="0 0 48 48" aria-hidden="true">
-      <circle class="mobile-fab-ring__track" cx="24" cy="24" r="20" fill="none" stroke-width="2"></circle>
-      <circle id="mobile-fab-progress" cx="24" cy="24" r="20" fill="none" stroke-width="2" stroke-dasharray="0 125.7" stroke-linecap="round"></circle>
-    </svg>
+    <ReadingRing />
     <svg class="mobile-fab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
       <path d="M12 5v14M5 12h14"/>
     </svg>
@@ -68,7 +66,7 @@ import headerContact from "@/data/header-contact";
 
 <script>
 import { getTocHeadings, scrollToTocHeading, activeTocId } from "../../utils/post-toc";
-import { onPageScroll } from "../../utils/scroll";
+import { onPageScroll, readingRing } from "../../utils/scroll";
 
 import { onPageScoped, pageSignal } from '../../utils/page-lifecycle';
 
@@ -152,7 +150,10 @@ function initMobileFab() {
   const setOpen = (open: boolean) => {
     const restoreFocus = !open && items?.contains(document.activeElement);
     fab.classList.toggle('is-active', open);
-    if (items) items.inert = !open;
+    if (items) {
+      items.inert = !open;
+      if (open) items.scrollTop = 0;
+    }
     if (restoreFocus) trigger.focus({ preventScroll: true });
     trigger.setAttribute('aria-expanded', String(open));
     trigger.setAttribute('aria-label', open ? '收起快捷操作' : '展开快捷操作');
@@ -202,7 +203,7 @@ function initMobileFab() {
     } else if (action === 'comment') {
       document.getElementById('post-comment-button')?.click();
     } else if (action === 'top') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
     setOpen(false);
   });
@@ -223,18 +224,17 @@ function initMobileFab() {
   document.addEventListener('keydown', handleKeydown, { signal });
 
   // 阅读进度环
-  const progress = document.getElementById('mobile-fab-progress');
+  const updateRing = readingRing(trigger);
   const mobile = window.matchMedia('(max-width: 767px)');
-  let lastRatio = 0;
+  mobile.addEventListener('change', () => {
+    setTocOpen(false);
+    setOpen(false);
+  }, { signal });
   const top = fab.querySelector<HTMLElement>('[data-fab-action="top"]');
   onPageScroll(({ y, max, ratio }) => {
-    if (!mobile.matches || !(progress instanceof SVGCircleElement)) return;
+    if (!mobile.matches) return;
     if (tocPanel?.classList.contains('is-open')) updateActiveToc();
-    if (ratio !== lastRatio) {
-      lastRatio = ratio;
-      const circumference = 2 * Math.PI * 20;
-      progress.style.strokeDasharray = `${circumference * ratio} ${circumference}`;
-    }
+    updateRing(ratio);
     const show = max > 24 && y > 120;
     if (top && top.hidden === show) top.hidden = !show;
   });
@@ -267,6 +267,7 @@ onPageScoped(initMobileFab);
   }
 
   #mobile-fab-trigger {
+    --ring-color: var(--link-color);
     position: relative;
     display: flex;
     align-items: center;
@@ -280,12 +281,12 @@ onPageScoped(initMobileFab);
     cursor: pointer;
     box-shadow: 0 8px 24px var(--shadow-color);
     backdrop-filter: blur(8px);
-    transition: background 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+    transition: background-color var(--feedback), scale var(--feedback), border-color var(--feedback);
     -webkit-tap-highlight-color: transparent;
   }
 
   #mobile-fab-trigger:active {
-    transform: scale(0.92);
+    scale: .96;
   }
 
   #mobile-fab-trigger:hover {
@@ -293,35 +294,17 @@ onPageScoped(initMobileFab);
     border-color: color-mix(in srgb, var(--link-color) 40%, var(--border-color));
   }
 
-  .mobile-fab-ring {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    transform: rotate(-90deg);
-    pointer-events: none;
-  }
-
-  .mobile-fab-ring__track {
-    stroke: var(--border-color);
-  }
-
-  #mobile-fab-progress {
-    stroke: var(--link-color);
-    transition: stroke-dasharray 0.1s linear;
-  }
-
   .mobile-fab-icon {
     position: relative;
     z-index: 1;
     width: 1.05rem;
     height: 1.05rem;
-    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: transform var(--enter);
   }
 
   /* 展开时加号旋转成 × */
   #mobile-fab.is-active .mobile-fab-icon {
-    transform: rotate(135deg);
+    transform: rotate(45deg);
   }
 
   .mobile-fab-items {
@@ -332,10 +315,19 @@ onPageScoped(initMobileFab);
     flex-direction: column;
     align-items: flex-end;
     gap: 0.5rem;
+    max-height: calc(100dvh - var(--header-height) - 9rem - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: .5rem;
+    margin: -.5rem;
+    scrollbar-width: none;
     pointer-events: none;
   }
 
+  .mobile-fab-item[hidden] { display: none; }
+
   .mobile-fab-item {
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -352,8 +344,9 @@ onPageScoped(initMobileFab);
     box-shadow: 0 6px 18px var(--shadow-color);
     backdrop-filter: blur(8px);
     opacity: 0;
-    transform: translateY(-0.4rem) scale(0.9);
-    transition: opacity 0.22s ease, transform 0.22s ease, background 0.2s ease, border-color 0.2s ease;
+    transform: translateY(-5px) scale(.97);
+    transform-origin: top right;
+    transition: opacity var(--exit), transform var(--exit), background-color var(--feedback), border-color var(--feedback), scale var(--feedback);
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -363,9 +356,6 @@ onPageScoped(initMobileFab);
     flex-shrink: 0;
   }
 
-  .mobile-fab-item:active {
-    transform: scale(0.94);
-  }
 
   .mobile-fab-item:hover {
     background: var(--hover-bg-color);
@@ -378,15 +368,9 @@ onPageScoped(initMobileFab);
 
   #mobile-fab.is-active .mobile-fab-item {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
+    transition-duration: var(--motion-enter), var(--motion-enter), var(--motion-release), var(--motion-release), var(--motion-release);
   }
-
-  /* 逐个展开的轻微层次感 */
-  #mobile-fab.is-active .mobile-fab-item:nth-child(1) { transition-delay: 0s; }
-  #mobile-fab.is-active .mobile-fab-item:nth-child(2) { transition-delay: 0.03s; }
-  #mobile-fab.is-active .mobile-fab-item:nth-child(3) { transition-delay: 0.06s; }
-  #mobile-fab.is-active .mobile-fab-item:nth-child(4) { transition-delay: 0.09s; }
-  #mobile-fab.is-active .mobile-fab-item:nth-child(5) { transition-delay: 0.12s; }
 
   @media (prefers-reduced-motion: reduce) {
     .mobile-fab-item,
@@ -416,10 +400,11 @@ onPageScoped(initMobileFab);
     transform: translateY(-0.4rem) scale(0.96);
     transform-origin: top right;
     pointer-events: none;
-    transition: opacity 0.22s ease, transform 0.22s ease;
+    transition: opacity var(--exit), transform var(--exit);
   }
 
   .mobile-fab-toc.is-open {
+    transition-duration: var(--motion-enter);
     opacity: 1;
     transform: translateY(0) scale(1);
     pointer-events: auto;
@@ -477,7 +462,7 @@ onPageScoped(initMobileFab);
     font-size: 0.82rem;
     line-height: 1.4;
     cursor: pointer;
-    transition: background 0.15s ease;
+    transition: background-color var(--feedback);
     -webkit-tap-highlight-color: transparent;
   }
 

@@ -1,5 +1,6 @@
 <script>
 /** 为页头标题生成切片碎裂与重组动画，仅在精细指针且未开启减弱动效时启用。 */
+const motion = matchMedia('(prefers-reduced-motion: no-preference) and (pointer: fine)');
 function initHeaderLogoFracture() {
   const previousCleanup = (window as any).__headerLogoFractureCleanup;
   if (previousCleanup) {
@@ -9,8 +10,7 @@ function initHeaderLogoFracture() {
   const logo = document.querySelector('[data-header-logo="true"]') as HTMLElement | null;
   if (!logo) return;
 
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (!window.matchMedia('(pointer: fine)').matches) return;
+  if (!motion.matches) return;
 
   const baseLayer = logo.querySelector('.header-slice-text__base');
   const shardLayer = logo.querySelector('.header-slice-text__shards');
@@ -93,7 +93,10 @@ function initHeaderLogoFracture() {
     }
   };
 
-  const step = () => {
+  let lastFrame = 0;
+  const step = (now: number) => {
+    const dt = Math.min(32, now - lastFrame);
+    lastFrame = now;
     animationFrame = 0;
     if (pointerMoved) {
       pointerMoved = false;
@@ -105,7 +108,7 @@ function initHeaderLogoFracture() {
     if (Math.abs(delta) < 0.001) {
       setProgress(target);
     } else {
-      setProgress(progress + delta * 0.14);
+      setProgress(progress + delta * (1 - Math.exp(-dt / 84)));
       animationFrame = window.requestAnimationFrame(step);
     }
   };
@@ -147,6 +150,7 @@ function initHeaderLogoFracture() {
   window.addEventListener('resize', handleResize, { passive: true });
 
   (window as any).__headerLogoFractureCleanup = () => {
+    setProgress(0);
     window.removeEventListener('pointermove', handlePointerMove);
     document.removeEventListener('mouseout', handlePointerOut as EventListener);
     document.removeEventListener('visibilitychange', handleVisibilityChange as EventListener);
@@ -163,5 +167,6 @@ function initHeaderLogoFracture() {
 }
 
 initHeaderLogoFracture();
+motion.addEventListener('change', initHeaderLogoFracture);
 document.addEventListener('astro:after-swap', initHeaderLogoFracture);
 </script>

@@ -46,16 +46,17 @@ const typewriterEnabled = Array.isArray(signatures) && signatures.length > 0;
     }
 </style>
 
-<script is:inline>
+<script>
+    import { onPageScoped } from '@utils/page-lifecycle';
     /** 首页封面标语打字机：循环逐字打出再逐字删除 data-signatures 中的签名；减少动效偏好或仅一条时静态展示首句 */
-    function initCoverTypewriter() {
+    onPageScoped(cleanup => {
         const root = document.querySelector('[data-cover-typewriter]');
         if (!(root instanceof HTMLElement)) return;
         const textNode = root.querySelector('[data-cover-typewriter-text]');
         if (!(textNode instanceof HTMLElement)) return;
 
         const raw = root.dataset.signatures || '[]';
-        let phrases = [];
+        let phrases: string[] = [];
         try {
             const parsed = JSON.parse(raw);
             if (Array.isArray(parsed)) {
@@ -65,47 +66,41 @@ const typewriterEnabled = Array.isArray(signatures) && signatures.length > 0;
             phrases = [];
         }
 
-        // 减少动画偏好：直接展示首句，不播放打字循环
-        if (phrases.length <= 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            textNode.textContent = phrases[0] || textNode.textContent || '';
-            return;
-        }
-
-        const oldCleanup = window.__coverTypewriterCleanup;
-        if (typeof oldCleanup === 'function') {
-            oldCleanup();
-        }
-
-        let stopped = false;
-        const timers = [];
-        const wait = (ms) => new Promise((resolve) => {
-            const timer = window.setTimeout(resolve, ms);
-            timers.push(timer);
-        });
-
-        (async () => {
-            let index = 0;
-            while (!stopped) {
-                const current = phrases[index];
-                for (let i = 0; i <= current.length && !stopped; i += 1) {
-                    textNode.textContent = current.slice(0, i);
-                    await wait(60);
-                }
-                await wait(1200);
-                for (let i = current.length; i >= 0 && !stopped; i -= 1) {
-                    textNode.textContent = current.slice(0, i);
-                    await wait(30);
-                }
+        if (phrases.length < 2) return;
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+        let timer: number;
+        let index = 0;
+        let length = phrases[0].length;
+        let deleting = true;
+        const tick = () => {
+            length += deleting ? -1 : 1;
+            textNode.textContent = phrases[index].slice(0, length);
+            if (!length) {
                 index = (index + 1) % phrases.length;
+                deleting = false;
+            } else if (length === phrases[index].length) {
+                deleting = true;
+                timer = window.setTimeout(tick, 1600);
+                return;
             }
-        })();
-
-        window.__coverTypewriterCleanup = () => {
-            stopped = true;
-            timers.forEach((timer) => window.clearTimeout(timer));
+            timer = window.setTimeout(tick, deleting ? 30 : 60);
         };
-    }
-
-    document.addEventListener('astro:page-load', initCoverTypewriter);
-    document.addEventListener('astro:after-swap', initCoverTypewriter);
+        const sync = () => {
+            clearTimeout(timer);
+            if (reduced.matches) {
+                index = 0;
+                length = phrases[0].length;
+                deleting = true;
+                textNode.textContent = phrases[0];
+            } else if (!document.hidden) timer = window.setTimeout(tick, 1600);
+        };
+        reduced.addEventListener('change', sync);
+        document.addEventListener('visibilitychange', sync);
+        sync();
+        cleanup(() => {
+            clearTimeout(timer);
+            reduced.removeEventListener('change', sync);
+            document.removeEventListener('visibilitychange', sync);
+        });
+    });
 </script>

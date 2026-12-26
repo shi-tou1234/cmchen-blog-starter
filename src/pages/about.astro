@@ -179,7 +179,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
     <Cover title={t.cover.title.about} subTitle={t.cover.subTitle.about} />
 
     <section class="mb-6 rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--card-bg-color)]/40 p-4 md:p-5">
-      <Markdown class="markdown-content onload-animation">
+      <Markdown class="markdown-content">
         <Content />
       </Markdown>
 
@@ -338,7 +338,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
         <Fragment>
           {history > 0 && items.length > 0 && (
             <div class="about-timeline__more">
-              <button id="about-timeline-toggle" type="button" class="about-timeline__toggle" data-open="false"
+              <button id="about-timeline-toggle" type="button" class="about-timeline__toggle" data-open="false" aria-expanded="false" aria-controls="about-timeline-history"
                 data-label-expand={labels.viewAllTimeline} data-label-collapse={labels.collapseTimeline}>
                 {labels.viewAllTimeline}
               </button>
@@ -560,6 +560,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
         const opened = timelineToggle.dataset.open === 'true';
         timelineToggle.dataset.open = opened ? 'false' : 'true';
         timelineHistory.hidden = opened;
+        timelineToggle.setAttribute('aria-expanded', String(!opened));
         timelineToggle.textContent = opened
           ? timelineToggle.dataset.labelExpand || 'View more'
           : timelineToggle.dataset.labelCollapse || 'Collapse';
@@ -588,12 +589,16 @@ function getIntensityLevel(count: number, maxCount: number): number {
     backdrop-filter: blur(8px);
     opacity: 0;
     transform: translateY(4px);
-    transition: opacity 0.18s ease, transform 0.18s ease;
+    transition: opacity var(--enter), transform var(--enter);
   }
 
   .about-heatmap-tooltip.is-visible {
     opacity: 1;
     transform: translateY(0);
+  }
+
+  #about-timeline-history:not([hidden]), #about-heatmap-status:not([hidden]) {
+    animation: surface-in var(--enter);
   }
 
   .about-timeline {
@@ -606,11 +611,10 @@ function getIntensityLevel(count: number, maxCount: number): number {
     gap: 1.4rem;
     padding: 0.85rem 0.5rem;
     border-bottom: 1px dashed var(--border-color);
-    transition: padding-left 0.22s ease, background 0.22s ease;
+    transition: background-color var(--feedback);
   }
 
   .about-timeline__item:hover {
-    padding-left: 1rem;
     background: color-mix(in srgb, var(--hover-bg-color) 45%, transparent);
   }
 
@@ -622,7 +626,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
     color: color-mix(in srgb, var(--link-color) 26%, var(--border-color));
     font-variant-numeric: tabular-nums;
     line-height: 1;
-    transition: color 0.22s ease;
+    transition: color var(--feedback);
   }
 
   .about-timeline__item:hover .about-timeline__date-mark {
@@ -682,7 +686,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
     font-size: 0.82rem;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.25s ease;
+    transition: color var(--feedback), background-color var(--feedback), border-color var(--feedback), transform var(--feedback), box-shadow var(--feedback);
   }
 
   .about-timeline__toggle:hover {
@@ -698,7 +702,7 @@ function getIntensityLevel(count: number, maxCount: number): number {
   }
 
   .about-track-btn {
-    transition: transform 0.2s ease, border-color 0.2s ease;
+    transition: transform var(--enter), border-color var(--feedback);
   }
 
   .about-track-btn:hover {

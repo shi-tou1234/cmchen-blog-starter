@@ -154,7 +154,7 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     <div class="post-preview-col">
       <div class="post-preview-header">
         <span class="text-sm font-medium">实时预览</span>
-        <span id="post-autosave-status" class="text-xs text-[var(--text-color)]/60" data-status="idle"></span>
+        <span id="post-autosave-status" role="status" class="text-xs text-[var(--text-color)]/60" data-status="idle"></span>
         <button id="post-autosave-retry" type="button" class="text-xs underline" hidden>重试保存</button>
       </div>
       <div class="post-preview-iframe-wrap">
@@ -232,7 +232,7 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     padding: 0.5rem 0.7rem;
     border-bottom: 1px solid var(--border-color);
     cursor: pointer;
-    transition: background 0.32s cubic-bezier(0.23, 1, 0.320, 1);
+    transition: background-color var(--feedback);
   }
 
   .post-list-item:last-child {
@@ -283,7 +283,7 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     color: var(--text-color);
     font-size: 0.85rem;
     cursor: pointer;
-    transition: background 0.32s cubic-bezier(0.23, 1, 0.320, 1);
+    transition: background-color var(--feedback);
   }
 
   .post-load-btn:hover {
@@ -354,8 +354,8 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     color: var(--text-color);
     font-size: 0.85rem;
     cursor: pointer;
-    transition: background 0.32s cubic-bezier(0.23, 1, 0.320, 1),
-                border-color 0.32s cubic-bezier(0.23, 1, 0.320, 1);
+    transition: background-color var(--feedback),
+                border-color var(--feedback);
   }
 
   .post-action-btn:hover {
@@ -508,7 +508,7 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     place-items: center;
     padding: 1rem;
     opacity: 0;
-    transition: opacity 160ms ease;
+    transition: opacity var(--panel-motion);
   }
 
   .admin-confirm-dialog[hidden] {
@@ -536,7 +536,7 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     background: var(--bg-color);
     box-shadow: 0 12px 34px var(--shadow-color);
     transform: translateY(6px);
-    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: transform var(--panel-motion);
   }
 
   .admin-confirm-dialog.is-open .admin-confirm-dialog__panel {
@@ -554,6 +554,10 @@ const previewEmbedUrl = `${import.meta.env.BASE_URL}admin-preview/?embed=1`;
     opacity: 0.8;
   }
 
+  #post-autosave-status {
+    transition: opacity var(--feedback), color var(--feedback);
+    font-variant-numeric: tabular-nums;
+  }
   #post-autosave-status[data-status="saving"] { opacity: 0.7; }
   #post-autosave-status[data-status="error"] { color: #c0392b; font-weight: 600; }
 

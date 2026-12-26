@@ -1,55 +1,60 @@
-/* motion.css —— 全站共用的动效节奏与减弱动效开关
-   主站与独立预览都使用这套节奏；具体组件只负责自己的差异化表现。
-   弹层的可见性/焦点/滚动锁由 utils/modal.ts 统一管理，退场只做视觉过渡。 */
-
-/* 主题切换：轻量颜色过渡，可随时反向；不做全屏快照揭示 */
-html.theme-transition,
-html.theme-transition body {
-  transition: background-color 180ms ease, color 180ms ease;
-}
-
-/* ===== 1) 全局减弱动效：系统开了「减少动态效果」就把动效压到几乎为 0 =====
-   注：animation-iteration-count 是「次数」不是「时长」，写 0.01ms 是非法值会被整条丢掉，
-   故按次数写 1（与 global.css 现有写法一致）；三条时长一律 0.01ms。 */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-/* ===== 2) 共用节奏 ===== */
+/* 高频反馈短，空间位移稍长。手势和阅读进度直接跟随输入。 */
 :root {
   --motion-press: 80ms;
   --motion-release: 120ms;
   --motion-enter: 180ms;
   --motion-exit: 140ms;
+  --motion-move: 240ms;
   --motion-ease: cubic-bezier(.2, .8, .2, 1);
+  --feedback: var(--motion-release) var(--motion-ease);
+  --enter: var(--motion-enter) var(--motion-ease);
+  --exit: var(--motion-exit) ease-out;
+  --move: var(--motion-move) var(--motion-ease);
 }
 
-/* ===== 3) 退场关键帧 ===== */
+@keyframes content-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
-/* 下沉淡出 220ms —— 公式推导浮层（浮层关闭时本来就是往下退 4px，这里顺着走） */
-@keyframes anim-sheet-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
+@keyframes surface-in {
+  from { opacity: 0; translate: 0 5px; }
+  to { opacity: 1; translate: none; }
+}
+
+/* CSS 保持可反向。关闭时先交还焦点，modal.ts 再隐藏容器。 */
+:where([aria-modal="true"]) {
+  --panel-motion: var(--exit);
+}
+:where([aria-modal="true"].is-open) {
+  --panel-motion: var(--enter);
+}
+
+@starting-style {
+  :is(#search-modal, #blog-guide-modal, #blog-update-modal).is-open
+    :is(.search-modal-content, .blog-guide-panel, .blog-update-panel) {
     opacity: 0;
+    transform: translateY(8px) scale(.985);
+  }
+  :is(#search-modal, #blog-guide-modal, #blog-update-modal).is-open
+    :is(.modal-backdrop, #blog-guide-mask, #blog-update-mask),
+  :is(.markdown-image-lightbox, .admin-confirm-dialog).is-open {
+    opacity: 0;
+  }
+  .admin-confirm-dialog.is-open .admin-confirm-dialog__panel {
     transform: translateY(6px);
   }
 }
 
-/* ===== 4) 退场类的生效时机（各组件的关闭态） ===== */
-
-/* 公式推导浮层 .derivation-popup：
-   关闭 = 脚本摘掉 .is-visible，元素一直留在 DOM（原 CSS 过渡 0.32s）。
-   浮层是在 showPopup 里同一次调用中「建出来 → 加 is-visible」的，中间不落笔，首屏不会闪；
-   关着的时候闸门常开、动画停在终帧（opacity:0），与浮层自己的隐藏态一致。 */
-.derivation-popup.anim-sheet-out:not(.is-visible) {
-  animation: anim-sheet-out 220ms ease both;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }

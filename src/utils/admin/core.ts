@@ -78,6 +78,8 @@ export function setCategoryOptionMeta(meta: typeof categoryOptionMeta) {
 /** 在页面指定元素上显示一条操作反馈，isError 为 true 时用红色提示 */
 export function setMsg(el: HTMLElement | null | undefined, message: string, isError = false) {
   if (!el) return;
+  el.classList.add("admin-message");
+  el.setAttribute("role", "status");
   el.textContent = message;
   el.style.color = isError ? "#dc2626" : "";
 }

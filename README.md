@@ -120,13 +120,14 @@ src/
 
 ## 切页与滚动维护
 
-- 正文段落与卡片由 [reveal.ts](src/utils/reveal.ts) 统一驱动入场，`data-card-reveal` 元素进入视口时淡入，正文标题定位仍按入场前的布局位置计算。引用字体在 [variables.css](src/styles/variables.css) 的 `--font-quote` 中配置，优先使用本机的霞鹜字体，再回退到系统楷体。
+- 正文随页面一次呈现。[reveal.ts](src/utils/reveal.ts) 仅为从视口下缘进入的 `data-card-reveal` 卡片播放一次淡入。引用字体在 [variables.css](src/styles/variables.css) 的 `--font-quote` 中配置，优先使用本机的霞鹜字体，再回退到系统楷体。
+- [动效时长和曲线](src/styles/motion.css)由前台和后台共用。按钮按下 80ms，常规反馈 120ms，面板进入 180ms、退出 140ms，列表移位 240ms。拖动和[阅读进度环](src/components/control/ReadingRing.astro)直接跟随输入。新增脚本动画时也要检查系统的“减少动态效果”设置。
 - [Markdown 信息卡](src/utils/markdown-cards.ts)在距离视口 800px 内请求元数据。同页相同地址共用一次请求，超时或离开页面时取消。禁用脚本时仍可打开原始链接。修改卡片插件后可运行 `pnpm test:cards`，若本地预览仍使用旧的文章缓存，运行 `pnpm exec astro sync --force` 再构建。
 - [切页排版](src/utils/navigation-preload.ts)在过渡结束后从页尾逐帧恢复屏外内容，文章每帧 2 块，其他页面每帧 4 块。历史前进或后退、带锚点的导航及减弱动效模式跳过延迟排版。点击目录、页内链接或归档筛选时立即恢复剩余内容。
 - [滚动状态](src/utils/scroll.ts)由 `onPageScroll` 每帧统一分发。组件在 [onPageScoped](src/utils/page-lifecycle.ts) 中订阅，读取 `y`、`max`、`ratio` 或 `percent`。页面交换前清空订阅。正文尺寸变化由 `ResizeObserver` 触发重新测量，窗口缩放时也会刷新。
 - [目录标题](src/utils/post-toc.ts)按正文元素缓存。手机与桌面共用 768px 分界，修改时一并核对 [MobileFab](src/components/control/MobileFab.astro) 和 [PostToc](src/components/control/PostToc.astro)。
 - [后台列表缓存](src/utils/admin/post-summaries.ts)按路径与目录树 blob SHA 复用显示字段，只有版本变化的文章才重读正文；Contents API 或 CDN 兜底没有 SHA 时不缓存。缓存只在内存中，不保存正文与凭据。改完后运行 `node --test script/post-summaries.test.mjs`。
-- [字号调节](src/components/control/FontSizeControl.astro)以阅读线上的可见块为锚点（`elementsFromPoint`），拖动和松开都校正滚动；换页 `before-swap` 时中止旧页监听。[公式推导浮层](src/components/misc/DerivationPopup.astro)区分 `:focus-visible` 与点按，悬停与失焦统一走延迟收起，长推导在浮层内滚动。图片预览的键盘监听挂在 `pageSignal()` 上，换页自动释放。
+- [字号调节](src/components/control/FontSizeControl.astro)以阅读线上的可见块为锚点（`elementsFromPoint`）。普通文章随拖动更新正文。超过 160 个顶层元素或 60 个 KaTeX 公式时，拖动只更新样字和百分比，松手后统一排版并校正阅读位置。换页 `before-swap` 时中止旧页监听。[公式推导浮层](src/components/misc/DerivationPopup.astro)区分 `:focus-visible` 与点按，悬停与失焦统一走延迟收起，长推导在浮层内滚动。图片预览的键盘监听挂在 `pageSignal()` 上，换页自动释放。
 
 修改后用生产构建检查普通文章和公式长文。分别测试切页后静置与立即滚动，检查目录跳转、返回恢复、横竖屏切换和回顶。停在文章中段调整字号，确认顶部进度条与当前可见的进度控件同步更新。
 

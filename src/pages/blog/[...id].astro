@@ -147,7 +147,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
                     )}
                 </div>
             )}
-            <Markdown class="mb-6 markdown-content onload-animation">
+            <Markdown class="mb-6 markdown-content">
                 <Content />
             </Markdown>
             <DerivationPopup />
@@ -280,7 +280,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
             const comments = document.getElementById('comments');
             if (!(comments instanceof HTMLElement)) return;
             comments.dispatchEvent(new Event('giscus:request'));
-            comments.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            comments.scrollIntoView({ behavior: 'auto', block: 'start' });
         });
     }
 
@@ -391,6 +391,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
     }
 
     .post-right-sidebar {
+        --controls-top: calc(var(--post-header-height, var(--header-height)) + .5rem);
         width: var(--toc-width);
         flex-shrink: 0;
         order: 3;
@@ -398,14 +399,13 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
 
     .post-right-sidebar-inner {
         position: sticky;
-        top: 16vh;
+        top: max(16vh, var(--controls-top));
         display: flex;
         flex-direction: column;
         gap: 0.75rem;
     }
 
     #post-reading-shell {
-        transition: max-width 0.25s ease, padding 0.25s ease;
     }
 
     html.post-reading-fullscreen #post-reading-shell,
@@ -448,8 +448,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
         cursor: pointer;
         box-shadow: 0 8px 24px var(--shadow-color);
         backdrop-filter: blur(8px);
-        transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-        animation: post-back-pulse 3s ease-in-out 1s;
+        transition: background-color var(--feedback), transform var(--enter), box-shadow var(--feedback), border-color var(--feedback);
     }
 
     .post-back-floating__button:hover {
@@ -497,7 +496,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
         font-size: 0.78rem;
         font-weight: 600;
         cursor: pointer;
-        transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+        transition: border-color var(--feedback), color var(--feedback), background-color var(--feedback), transform var(--enter);
     }
 
     .post-share-button:hover {
@@ -513,17 +512,6 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
     .post-share-button.is-copied {
         border-color: var(--link-color);
         color: var(--link-color);
-    }
-
-    @keyframes post-back-pulse {
-        0%, 100% { box-shadow: 0 8px 24px var(--shadow-color); }
-        15% { box-shadow: 0 8px 24px var(--shadow-color), 0 0 0 6px color-mix(in srgb, var(--link-color) 14%, transparent); }
-        30% { box-shadow: 0 8px 24px var(--shadow-color); }
-    }
-
-    .post-back-floating__button:hover {
-        background: var(--hover-bg-color);
-        transform: translateX(-2px);
     }
 
     @media (max-width: 1199px) {
@@ -599,7 +587,7 @@ const ogImageSrc = resolvedCover.source === 'user' ? resolveAssetUrl(resolvedCov
             position: fixed;
             left: auto;
             right: 0.75rem;
-            top: calc(var(--header-height) + 0.5rem);
+            top: var(--controls-top);
             bottom: auto;
             z-index: var(--z-modal);
             display: flex;

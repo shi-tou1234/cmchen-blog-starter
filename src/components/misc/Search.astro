@@ -3,7 +3,6 @@ import t from '@i18n/language/zh-cn';
 import { getBlogEntrySort } from "@utils/content-utils";
 import { buildCategoriesMap } from "@utils/blog-taxonomy";
 import { PRESS } from "@utils/press";
-import "../../styles/motion.css";
 
 const posts = await getBlogEntrySort();
 const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) => a.localeCompare(b, 'zh-CN'));
@@ -16,7 +15,7 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
       <h2 id="search-dialog-title" class="sr-only">{t.search.placeholder}</h2>
       <div class="flex items-center p-4 border-b border-[var(--border-color)]">
         <div class="search-modal-input-wrap relative flex items-center flex-1">
-          <svg class="search-modal-icon absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--cover-subtitle-color)] transition-colors duration-300 pointer-events-none z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <svg class="search-modal-icon absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--cover-subtitle-color)] transition-colors pointer-events-none z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
           </svg>
           <input 
@@ -24,7 +23,7 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
             id="search-input"
             aria-label="搜索文章"
             placeholder={t.search.placeholder+"..."}
-            class="search-modal-input w-full bg-transparent border border-[var(--border-color)] rounded-full py-3 pl-10 pr-4 text-[var(--text-color)] outline-none transition-all duration-300"
+            class="search-modal-input w-full bg-transparent border border-[var(--border-color)] rounded-full py-3 pl-10 pr-4 text-[var(--text-color)] outline-none"
             autocomplete="off"
             enterkeyhint="search"
           />
@@ -60,21 +59,10 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
 <style>
   /* 可见性由 controller 统一管：hidden 属性 + is-open 类。
      关闭时立刻 inert + pointer-events:none，退场只播 CSS，不靠延时回调改状态。 */
-  .search-modal {
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 140ms ease-out;
-  }
-
-  .search-modal.is-open {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
   .modal-backdrop {
     background-color: rgba(0, 0, 0, 0.3);
     opacity: 0;
-    transition: opacity 140ms ease-out;
+    transition: opacity var(--panel-motion);
   }
 
   .search-modal.is-open .modal-backdrop {
@@ -83,8 +71,8 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
 
   .search-modal-content {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
-    transition: opacity 180ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform: translateY(8px) scale(.985);
+    transition: opacity var(--panel-motion), transform var(--panel-motion);
   }
 
   .search-modal.is-open .search-modal-content {
@@ -110,7 +98,7 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
     border: 1px solid var(--border-color);
     border-radius: 9999px;
     outline: none;
-    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    transition: border-color var(--feedback), box-shadow var(--feedback);
   }
 
   .search-modal-input:focus {
@@ -138,6 +126,12 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
 </style>
 
 <style is:global>
+  #search-results > div, #search-recommendations:not(.hidden) {
+    animation: content-in var(--feedback);
+    overflow-wrap: anywhere;
+  }
+  #search-results[aria-busy] { cursor: progress; }
+  #search-results button[aria-disabled="true"] { opacity: .65; }
   #search-results mark {
     background-color: color-mix(in srgb, var(--link-color) 22%, var(--bg-color));
     color: var(--text-color);
@@ -156,7 +150,7 @@ const categories = Object.keys(buildCategoriesMap(posts, 'zh-cn')).sort((a, b) =
   padding: 0.35rem 0.7rem;
   font-size: 0.78rem;
   font-weight: 600;
-  transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  transition: transform var(--enter), background-color var(--feedback), border-color var(--feedback), color var(--feedback);
 }
 
 .search-suggestion-chip:hover {

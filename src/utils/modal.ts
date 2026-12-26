@@ -249,7 +249,6 @@ export function createModalController(element: HTMLElement, options: ModalOption
 
       clearHideTimer();
       state.token += 1;
-      const token = state.token;
       state.isOpen = true;
       state.trigger = asTrigger(trigger) ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
@@ -258,12 +257,8 @@ export function createModalController(element: HTMLElement, options: ModalOption
       state.element.removeAttribute('inert');
       state.element.setAttribute('aria-hidden', 'false');
       state.element.style.pointerEvents = 'auto';
-      void state.element.offsetHeight; // 强制回流，让反向切换也能播入场
-
-      requestAnimationFrame(() => {
-        if (state.token !== token || !state.isOpen) return;
-        state.element.classList.add(state.options.openClass);
-      });
+      // @starting-style 提供首次打开的起点，反向切换沿用当前过渡值。
+      state.element.classList.add(state.options.openClass);
 
       if (state.options.lockScroll) setBodyScrollLocked(state.options.scrollLockKey, true);
       removeFromStack(state);
@@ -298,12 +293,15 @@ export function createModalController(element: HTMLElement, options: ModalOption
         trigger.focus({ preventScroll: true });
       }
 
-      const delay = prefersReducedMotion() ? 0 : state.options.exitDelay;
+      if (prefersReducedMotion()) {
+        setHidden(state, true);
+        return;
+      }
       state.hideTimer = window.setTimeout(() => {
         state.hideTimer = null;
         if (state.token !== token || state.isOpen) return; // 被重新打开打断的旧回调直接作废
         setHidden(state, true);
-      }, delay);
+      }, state.options.exitDelay);
     },
     toggle(trigger?: FocusTarget) {
       if (state.isOpen) controller.close();

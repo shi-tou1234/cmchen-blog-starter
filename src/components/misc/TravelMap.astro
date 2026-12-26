@@ -165,6 +165,8 @@ const {
     backdrop-filter: blur(8px);
   }
 
+  .map-error:not([hidden]), .loading { animation: content-in var(--feedback); }
+
   .map-container {
     padding: 14px;
     position: relative;
@@ -395,7 +397,7 @@ const {
     top: 18px;
     right: 18px;
     transform: translateX(420px);
-    transition: transform 0.24s ease;
+    transition: transform var(--enter);
     background: var(--tm-ok);
     border: 1px solid color-mix(in srgb, var(--tm-text) 18%, transparent);
     color: var(--bg-color);
@@ -905,8 +907,10 @@ const {
       function renderMap(name, map, zoom, data, formatter) {
         mapState.chart.setOption(
           {
+            animation: false,
             backgroundColor: "transparent",
             tooltip: {
+              transitionDuration: 0,
               trigger: "item",
               backgroundColor: themeColors.tooltipBg,
               borderColor: themeColors.tooltipBorder,

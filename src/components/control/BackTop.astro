@@ -1,13 +1,11 @@
 ---
+import ReadingRing from '@components/control/ReadingRing.astro';
 import { Icon } from "astro-icon/components";
 ---
 
-<div id="backTop" title="回到顶部" class="flex items-center justify-center cursor-pointer" style="display:none">
-  <button aria-label="返回顶部" class="relative w-10 h-10 rounded-full bg-[--bg-color] flex items-center justify-center transition-all duration-300 border-0 hover:scale-110 press-feedback hover:shadow-[0_4px_15px_color-mix(in_srgb,var(--link-color)_35%,transparent)]">
-    <svg class="absolute top-0 left-0 w-full h-full -rotate-90" viewBox="0 0 48 48">
-      <circle id="circle" cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2"></circle>
-      <circle id="progress-circle" cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="0 125.6" stroke-linecap="round"></circle>
-    </svg>
+<div id="backTop" title="回到顶部" class="flex items-center justify-center cursor-pointer" aria-hidden="true" inert>
+  <button aria-label="返回顶部" class="relative w-10 h-10 rounded-full bg-[--bg-color] flex items-center justify-center border-0 press-feedback hover:shadow-[0_4px_15px_color-mix(in_srgb,var(--link-color)_35%,transparent)]">
+    <ReadingRing />
     <Icon name="fa6-solid:arrow-up" class="relative z-10 text-sm text-[var(--text-color)]" />
   </button>
 </div>
@@ -15,17 +13,17 @@ import { Icon } from "astro-icon/components";
 <style is:global>
   #backTop {
     margin-top: 1rem;
+    transition: opacity var(--enter), translate var(--enter);
+  }
+
+  #backTop[inert] {
+    opacity: 0;
+    translate: 0 6px;
+    transition-duration: var(--motion-exit);
   }
 
   #backTop button {
+    background-color: var(--bg-color);
     box-shadow: 0 2px 10px var(--shadow-color);
-  }
-
-  #progress-circle {
-    stroke: var(--text-color);
-  }
-
-  #circle {
-    stroke: var(--border-color);
   }
 </style>

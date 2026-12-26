@@ -102,7 +102,7 @@ const pageItems = buildPageItems(currentPage, totalPages);
     color: var(--text-color);
     background: color-mix(in srgb, var(--bg-color) 88%, transparent);
     box-shadow: 0 3px 10px color-mix(in srgb, var(--shadow-color) 26%, transparent);
-    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease, background-color 0.22s ease, color 0.22s ease;
+    transition: transform var(--enter), box-shadow var(--feedback), border-color var(--feedback), background-color var(--feedback), color var(--feedback);
   }
 
   .page-number-link:hover {
@@ -134,7 +134,7 @@ const pageItems = buildPageItems(currentPage, totalPages);
   .page-nav-btn {
     background: color-mix(in srgb, var(--bg-color) 88%, transparent);
     box-shadow: 0 3px 10px color-mix(in srgb, var(--shadow-color) 26%, transparent);
-    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease, background-color 0.22s ease, color 0.22s ease;
+    transition: transform var(--enter), box-shadow var(--feedback), border-color var(--feedback), background-color var(--feedback), color var(--feedback);
   }
 
   .page-nav-btn:hover {

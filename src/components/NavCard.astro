@@ -57,7 +57,7 @@ const gradient = item.color || generateGradient(item.url);
     justify-content: center;
     gap: 0.75rem;
     overflow: hidden;
-    transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform var(--enter), box-shadow var(--feedback);
     text-decoration: none;
     cursor: pointer;
   }
@@ -68,7 +68,7 @@ const gradient = item.color || generateGradient(item.url);
     justify-content: center;
     color: #fff;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.15));
-    transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform var(--enter), opacity var(--enter);
   }
 
   .nav-card-label {
@@ -76,7 +76,7 @@ const gradient = item.color || generateGradient(item.url);
     font-weight: 600;
     color: #fff;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-    transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform var(--enter), opacity var(--enter);
   }
 
   /* 悬停/键盘聚焦：卡片倾斜放大，图标与标题隐去，翻转露出描述面 */
@@ -108,7 +108,7 @@ const gradient = item.color || generateGradient(item.url);
     display: flex;
     flex-direction: column;
     justify-content: center;
-    transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform var(--enter), opacity var(--enter);
   }
 
   .nav-card:hover .nav-card__content,

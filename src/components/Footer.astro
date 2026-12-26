@@ -34,7 +34,7 @@ if (profileConfig.indexPage) {
     }
    .right a {
         color: inherit;
-        /* transition: color 0.3s ease; */
+        /* transition: color var(--feedback); */
         text-decoration: none;
         position: relative;
         display: inline-block;
@@ -49,8 +49,7 @@ if (profileConfig.indexPage) {
         display: inline-block;
     }
 
-    .tooltip-wrapper:hover::after,
-    .tooltip-wrapper:focus-visible::after {
+    .tooltip-wrapper::after {
         content: attr(title);
         position: absolute;
         bottom: 80%;
@@ -65,7 +64,8 @@ if (profileConfig.indexPage) {
         white-space: nowrap;
         z-index: var(--z-tooltip);
         opacity: 0;
-        animation: fadeInTooltip 0.3s forwards;
+        transition: opacity var(--feedback);
+        pointer-events: none;
         margin-bottom: 5px;
         text-align: center;
     }
@@ -83,9 +83,6 @@ if (profileConfig.indexPage) {
         }
     }
 
-    @keyframes fadeInTooltip {
-        to {
-            opacity: 1;
-        }
-    }
+    .tooltip-wrapper:is(:hover, :focus-visible)::after { opacity: 1; }
+    .tooltip-wrapper:last-child::after { left: auto; right: 0; transform: none; }
 </style>

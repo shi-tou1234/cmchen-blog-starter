@@ -5,7 +5,7 @@
 .markdown-content h3 a,
 .markdown-content table a {
     color: inherit;
-    /* transition: color 0.3s ease; */
+    /* transition: color var(--feedback); */
     text-decoration: none;
     position: relative;
     display: inline-block;
@@ -25,7 +25,7 @@
     border-bottom-style: dotted;
     border-bottom-width: 2px;
     /* background: currentColor; */
-    transition: transform 0.3s ease;
+    transition: transform var(--enter);
     transform-origin: right;
     transform: scaleX(1);
 }

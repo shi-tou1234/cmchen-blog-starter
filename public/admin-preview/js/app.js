@@ -526,7 +526,7 @@ function syncSelectionHighlightFromEditor() {
     }
 
     if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        target.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center', inline: 'nearest' });
     }
 }
 

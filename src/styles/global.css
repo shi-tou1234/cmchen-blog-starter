@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./variables.css";
+@import "./motion.css";
 @import "./special.css";
 @import "./scrollbar.css";
 
@@ -20,36 +21,14 @@
   }
 
   html {
+    scrollbar-gutter: stable;
     scroll-behavior: smooth;
   }
 
-  a,
-  button,
-  input,
-  textarea,
-  select,
-  summary,
-  img,
-  [role="button"] {
-    transition-property: color, background-color, border-color, opacity, transform, box-shadow, filter;
-    transition-duration: 220ms;
-    transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  a:hover,
-  button:hover,
-  [role="button"]:hover {
-    transform: translateY(-1px);
-  }
-
-  a:active,
-  button:active,
-  [role="button"]:active {
-    transform: translateY(0) scale(0.98);
-  }
-
-  img:hover {
-    filter: saturate(1.04);
+  :where(a, button, input, textarea, select, summary, [role="button"]) {
+    transition: color var(--feedback), background-color var(--feedback),
+      border-color var(--feedback), opacity var(--feedback), transform var(--feedback), scale var(--feedback),
+      box-shadow var(--feedback);
   }
 
   :focus-visible {
@@ -57,21 +36,6 @@
     outline-offset: 2px;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    html {
-      scroll-behavior: auto;
-    }
-
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
-    }
-  }
-  
   /* 选中文本样式 */
   ::selection {
     background-color: var(--selection-color);
@@ -85,25 +49,16 @@
   contain-intrinsic-block-size: auto 120px;
 }
 
-/* ===== 卡片/区块入场动画：IntersectionObserver 驱动（初始化见 utils/reveal.ts），全站统一入场机制 ===== */
-[data-card-reveal].post-card-reveal {
-  opacity: 0;
-  transform: translate3d(0, 24px, 0) scale(0.985);
-  filter: blur(5px) saturate(0.94);
-  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.52s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease, background-color 0.3s ease, opacity 0.45s ease, filter 0.5s ease;
+/* 仅刚进入视口的卡片需要入场，未初始化或快速跳转时默认可读。 */
+[data-card-reveal].is-entering {
+  animation: surface-in var(--move);
 }
 
-[data-card-reveal].post-card-reveal.is-visible {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  filter: blur(0) saturate(1);
-  transition-delay: var(--card-reveal-delay, 0ms);
-}
-
-/* 正文入场完成后恢复普通排版，长文不再为每个段落保留零值滤镜和变换。 */
-.markdown-content > [data-card-reveal].post-card-reveal.is-visible {
-  filter: none;
-  transform: none;
+html[data-astro-transition]::view-transition-group(root),
+html[data-astro-transition]::view-transition-old(root),
+html[data-astro-transition]::view-transition-new(root) {
+  animation-duration: var(--motion-enter);
+  animation-timing-function: var(--motion-ease);
 }
 
 /* ===== 主题切换圆形揭示动画（配合 ThemeIcon.astro 的 View Transitions 逻辑）===== */
@@ -121,9 +76,8 @@ html.theme-vt::view-transition-old(root) {
 }
 
 html.theme-vt::view-transition-new(root) {
-  /* 关键帧 theme-reveal 由脚本按按钮位置动态注入；
-     用 linear 避免缓动尾段与快照移除叠加出"停顿后跳变"的观感 */
-  animation: theme-reveal 0.52s linear both;
+  /* 由点击位置决定揭示圆心。 */
+  animation: theme-reveal 320ms ease-out both;
   opacity: 1;
   z-index: 2;
 }
@@ -136,47 +90,15 @@ html.theme-vt *::after {
   transition: none !important;
 }
 
-/* 降级方案（不支持 View Transitions 的浏览器）：整体轻微沉降提示变化 */
-html.theme-anim body {
-  animation: theme-settle 0.36s ease-out both;
-}
-
-@keyframes theme-settle {
-  from {
-    opacity: 0.72;
-    filter: saturate(0.82);
-  }
-  to {
-    opacity: 1;
-    filter: saturate(1);
+/* 独立 scale，避免按压覆盖按钮定位和图标旋转。 */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button:enabled, .press-feedback, [role="button"]):active:not([aria-disabled="true"]) {
+    scale: .98;
+    transition-duration: var(--motion-press);
   }
 }
 
-/* 统一按压反馈：按下 80ms 收缩，释放 120ms 回到当前状态 */
-.press-feedback {
-  transition: transform 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+@starting-style {
+  #copy-feedback-toast { opacity: 0; }
 }
-
-.press-feedback:active {
-  transform: scale(0.98);
-  transition-duration: 80ms;
-}
-
-.press-feedback:focus-visible {
-  outline: 2px solid var(--link-color);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .press-feedback,
-  .press-feedback:active {
-    transition: none;
-    transform: none;
-  }
-
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-}
+#copy-fallback-panel { animation: surface-in var(--enter); }

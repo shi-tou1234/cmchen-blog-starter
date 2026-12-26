@@ -73,6 +73,7 @@ function mountSearch() {
     requestId += 1;
     window.clearTimeout(timer);
     results.removeAttribute('aria-busy');
+    results.inert = false;
   };
 
   const showStatus = (message: string, actions = '') => {
@@ -152,7 +153,9 @@ function mountSearch() {
     }
 
     results.setAttribute('aria-busy', 'true');
-    showStatus(t.search.searching);
+    // 快速命中不闪过中间页，等待期间旧结果不可误点。
+    results.inert = true;
+    timer = window.setTimeout(() => showStatus(t.search.searching), 160);
     try {
       const ready = await window.__loadPagefindNow?.();
       if (!isCurrent()) return;
@@ -196,6 +199,8 @@ function mountSearch() {
         if (!first && !position && pending.length > 3) {
           const top = await Promise.race([Promise.all(pending.slice(0, 3)), page]);
           if (!isCurrent()) return;
+          window.clearTimeout(timer);
+          results.inert = false;
           results.innerHTML = top.join('');
           preview = top.length;
         }
@@ -228,6 +233,7 @@ function mountSearch() {
       };
       await appendPage();
       if (position && scroller && isCurrent()) {
+        results.inert = false;
         results.children[position.index]?.querySelector('a')?.focus({ preventScroll: true });
         scroller.scrollTop = position.top;
       }
@@ -236,7 +242,11 @@ function mountSearch() {
       console.warn('Search failed:', error);
       showStatus(t.search.error, '<button type="button" class="search-suggestion-chip mt-3" data-search-retry>重试</button>');
     } finally {
-      if (isCurrent()) results.removeAttribute('aria-busy');
+      if (isCurrent()) {
+        window.clearTimeout(timer);
+        results.inert = false;
+        results.removeAttribute('aria-busy');
+      }
     }
   };
 
@@ -246,6 +256,7 @@ function mountSearch() {
       return;
     }
     cancelSearch();
+    results.inert = true;
     timer = window.setTimeout(() => void search(), 150);
   };
 

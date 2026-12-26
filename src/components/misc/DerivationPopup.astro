@@ -1,7 +1,6 @@
 ---
 // 公式推导浮层：扫描 .derivation-block，自动绑定到前一个公式节点。
 // 桌面 hover/focus 弹出，移动端 click 展开。无可见 DOM 输出，仅注入脚本。
-import "../../styles/motion.css"
 ---
 
 <script>
@@ -30,7 +29,7 @@ import "../../styles/motion.css"
     function ensurePopup() {
       if (popup) return popup;
       popup = document.createElement('div');
-      popup.className = 'derivation-popup anim-sheet-out';
+      popup.className = 'derivation-popup';
       popup.setAttribute('role', 'dialog');
       popup.setAttribute('aria-label', '公式推导');
       const title = document.createElement('div');
@@ -71,6 +70,7 @@ import "../../styles/motion.css"
       if (top + popupHeight > window.innerHeight - 7) {
         top = Math.max(8, rect.top - popupHeight - 6);
       }
+      el.style.setProperty('--popup-offset', top < rect.top ? '4px' : '-4px');
       el.style.top = `${top}px`;
       el.style.left = `${left}px`;
     }
@@ -90,6 +90,7 @@ import "../../styles/motion.css"
       }
       currentFormula = formula;
       positionPopup(formula);
+      el.inert = false;
       el.classList.add('is-visible');
       el.setAttribute('aria-hidden', 'false');
       formula.setAttribute('aria-expanded', 'true');
@@ -98,6 +99,7 @@ import "../../styles/motion.css"
     function hidePopup() {
       window.clearTimeout(hideTimer);
       if (!popup) return;
+      popup.inert = true;
       popup.classList.remove('is-visible');
       popup.setAttribute('aria-hidden', 'true');
       if (currentFormula) {

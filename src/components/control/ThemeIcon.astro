@@ -11,7 +11,7 @@ import { Icon } from "astro-icon/components";
 
 <script is:inline>
 /**
- * 主题切换：在 明亮 / 暗黑 / 跟随系统 三种模式间循环，写入 html 的 data-theme 并持久化到 localStorage；
+ * 主题切换：按当前实际配色切换明暗，写入 html 的 data-theme 并持久化到 localStorage；
  * 跟随系统时监听系统配色变化，切换时尽量以按钮为圆心播放圆形揭示过渡。
  */
 if (typeof window !== 'undefined') {
@@ -56,7 +56,7 @@ if (typeof window !== 'undefined') {
 
     // ===== 圆形揭示动画（View Transitions，学习自 clay-blog）=====
     // 点击切换后，新主题以按钮中心为圆心作圆形扩散覆盖全屏
-    const motionOK = window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     // 运行时注入揭示关键帧的样式容器（跨路由复用同一个元素）
     const themeRevealStyle = document.getElementById('theme-reveal-style') ?? (() => {
@@ -66,21 +66,28 @@ if (typeof window !== 'undefined') {
       return styleEl;
     })();
 
-    let themeSwitching = false;
-    let themeAnimTimer;
-
+    let active;
+    let pending;
     const handleToggleClick = () => {
-      if (themeSwitching) return;
-      const isCurrentlyDark = htmlRoot.getAttribute('data-theme') === 'dark';
-      const nextTheme = isCurrentlyDark ? 'light' : 'dark';
+      const current = pending || htmlRoot.getAttribute('data-theme');
+      const nextTheme = current === 'dark' ? 'light' : 'dark';
+      // 快速反向时以用户最后一次选择为准，取消尚未执行的旧快照回调。
+      if (active) {
+        active.skipTransition();
+        active = pending = null;
+        htmlRoot.classList.remove('theme-vt');
+        setTheme(nextTheme);
+        return;
+      }
 
       // 支持 View Transitions 且不在 Astro 路由过渡中时走圆形揭示
       if (
-        motionOK &&
+        !reduced.matches &&
         document.startViewTransition &&
         !htmlRoot.hasAttribute('data-astro-transition')
       ) {
-        const rect = themeToggle.getBoundingClientRect();
+        const source = document.querySelector('#mobile-fab.is-active [data-fab-action="theme"]') || themeToggle;
+        const rect = source.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
         const radius =
@@ -96,28 +103,25 @@ if (typeof window !== 'undefined') {
           Math.hypot(window.innerWidth, window.innerHeight) / Math.SQRT2;
         const radiusPercent = (radius / radiusReference) * 100;
 
-        themeSwitching = true;
+        pending = nextTheme;
         themeRevealStyle.textContent = `@keyframes theme-reveal { from { clip-path: circle(0% at ${xPercent.toFixed(4)}% ${yPercent.toFixed(4)}%); } to { clip-path: circle(${radiusPercent.toFixed(4)}% at ${xPercent.toFixed(4)}% ${yPercent.toFixed(4)}%); } }`;
         htmlRoot.classList.add('theme-vt');
-        const vt = document.startViewTransition(() => setTheme(nextTheme));
+        const vt = document.startViewTransition(() => {
+          if (active === vt && themeToggle.isConnected) setTheme(nextTheme);
+        });
+        active = vt;
+        vt.ready.catch(() => {});
         vt.finished
           .catch(() => {})
           .finally(() => {
-            themeSwitching = false;
+            if (active !== vt) return;
+            active = pending = null;
             htmlRoot.classList.remove('theme-vt');
           });
         return;
       }
 
-      // 降级方案：直接切换，辅以轻微的整体沉降动画提示变化
       setTheme(nextTheme);
-      if (motionOK) {
-        htmlRoot.classList.remove('theme-anim');
-        void htmlRoot.offsetWidth;
-        htmlRoot.classList.add('theme-anim');
-        window.clearTimeout(themeAnimTimer);
-        themeAnimTimer = window.setTimeout(() => htmlRoot.classList.remove('theme-anim'), 400);
-      }
     };
 
     if (themeToggle) {
@@ -133,38 +137,17 @@ if (typeof window !== 'undefined') {
 </script>
 
 
-<style>
-    #themeToggle .moon {
-        display: none;
+<style is:global>
+    #themeToggle svg {
+        position: absolute;
+        opacity: 0;
+        transform: scale(.8) rotate(-20deg);
+        transition: opacity var(--feedback), transform var(--enter);
     }
-
-    #themeToggle .sun {
-        display: none;
-    }
-
-    #themeToggle .system {
-        display: none;
-    }
-
-    #themeToggle .sun {
-        display: inline-block;
-    }
-
-    html[data-theme="dark"] #themeToggle .moon {
-        display: inline-block;
-    }
-
-    html[data-theme="dark"] #themeToggle .sun {
-        display: none;
-    }
-
+    html:not(.system-theme)[data-theme="dark"] #themeToggle .moon,
+    html:not(.system-theme)[data-theme="light"] #themeToggle .sun,
     html.system-theme #themeToggle .system {
-        display: inline-block;
+        opacity: 1;
+        transform: none;
     }
-
-    html.system-theme #themeToggle .sun,
-    html.system-theme #themeToggle .moon {
-        display: none;
-    }
-
 </style>

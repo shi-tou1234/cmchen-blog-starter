@@ -22,7 +22,7 @@ const directions = ['prev', 'next'] as const;
           {post && (
             <a href={baseUrl(`/blog/${post.id}/`)} rel={direction}
               data-navi-prev-post={!next || undefined} data-navi-next-post={next || undefined}
-              class:list={["group flex h-full flex-col gap-1 rounded-lg p-3 no-underline transition-all hover:bg-[var(--hover-bg-color)] active:bg-[var(--hover-bg-color)] sm:p-4", next && "items-end text-right"]}>
+              class:list={["group flex h-full flex-col gap-1 rounded-lg p-3 no-underline transition-colors hover:bg-[var(--hover-bg-color)] active:bg-[var(--hover-bg-color)] sm:p-4", next && "items-end text-right"]}>
               <div class:list={["flex items-center gap-1.5 text-[var(--text-color)]/70", next && "flex-row-reverse"]}>
                 <Icon name={next ? "fa6-solid:arrow-right" : "fa6-solid:arrow-left"} class="h-4 w-4" />
                 <span class="text-sm transition-colors group-hover:text-[var(--text-color)]">{t.blogNavi[direction]}</span>

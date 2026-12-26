@@ -1,3 +1,12 @@
+:root { --feedback: 120ms cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+
 /* ===== 基础变量 ===== */
 :root {
     /* 亮色主题 — 温暖大地色调，匹配后台主色调 */
@@ -53,7 +62,7 @@ html, body {
     line-height: 1.5;
     color: var(--text-primary);
     background-color: var(--bg-primary);
-    transition: background-color 0.3s ease, color 0.3s ease;
+    transition: background-color var(--feedback), color var(--feedback);
 }
 
 /* ===== 应用容器 ===== */
@@ -129,7 +138,7 @@ html, body {
     background-color: transparent;
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: color var(--feedback), background-color var(--feedback), border-color var(--feedback), transform var(--feedback);
 }
 
 .tool-btn:hover {
@@ -222,7 +231,7 @@ html, body {
     font-weight: 500;
     padding: 2px 8px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: color var(--feedback), background-color var(--feedback), border-color var(--feedback), transform var(--feedback);
     line-height: 1.5;
 }
 
@@ -759,7 +768,7 @@ body.embed-mode .source-view {
     filter: blur(5px);
     background-color: rgba(128, 128, 128, 0.2);
     border-radius: 3px;
-    transition: filter 0.4s ease, background-color 0.4s ease;
+    transition: filter var(--feedback), background-color var(--feedback);
     cursor: pointer;
     padding: 0 2px;
 }

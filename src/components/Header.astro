@@ -24,7 +24,7 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
 ---
 
 <!-- header -->
-<div id="main-header" class="fixed top-0 left-0 right-0 z-[var(--z-header)] w-full overflow-visible transition-transform duration-300 ease-in-out">
+<div id="main-header" class="fixed top-0 left-0 right-0 z-[var(--z-header)] w-full overflow-visible">
 <div class="header-inner relative grid grid-cols-[auto_1fr_auto] items-center pt-2 md:py-4 text-[var(--text-color)] max-w-[var(--header-width)] mx-auto">
     <!-- logo -->
     <div class="pr-3 md:pr-5 py-2 z-30 shrink-0 header-logo col-start-1">
@@ -84,12 +84,19 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
   isolation: isolate;
 }
 
-/* 只给仍在屏幕上的控件衬底，移动端收起标题后不留整条空栏。 */
-.header-scrolled :is(.header-logo, .header-tools, #nav-bar-list) {
-  background: var(--bg-color);
-  box-shadow: 0 0 0 5px var(--bg-color);
-  border-radius: var(--radius-card-sm);
+/* 滚动后不再给标题/导航/工具各自铺暖纸色块，改用整条顶栏的顶部渐隐承托。 */
+#main-header::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -32px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--bg-color) calc(100% - 32px), transparent 100%);
+  opacity: 0;
+  transition: opacity var(--feedback);
 }
+
+#main-header.header-scrolled::before { opacity: 1; }
 
 .header-inner {
   position: relative;
@@ -97,7 +104,7 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
 }
 
 #nav-bar-list {
-  transition: transform 0.3s ease;
+  transition: transform var(--enter);
 }
 
 #nav-bar-list:hover {
@@ -128,7 +135,7 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
 .nav-link-item {
   position: relative;
   overflow: hidden;
-  transition: color 0.24s ease, background-color 0.24s ease, transform 0.24s ease, box-shadow 0.24s ease;
+  transition: color var(--feedback), background-color var(--feedback), transform var(--enter), box-shadow var(--feedback);
 }
 
 .nav-link-item::before {
@@ -142,7 +149,7 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
   transform: scaleX(0);
   transform-origin: center;
   opacity: 0.88;
-  transition: transform 0.24s ease;
+  transition: transform var(--enter);
 }
 
 .nav-link-item .nav-link-text {
@@ -155,12 +162,12 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
   position: absolute;
   bottom: -2px;
   left: 50%;
-  width: 0;
+  width: 100%;
   height: 2px;
   background: linear-gradient(90deg, currentColor, color-mix(in srgb, var(--link-color) 72%, currentColor));
   border-radius: 2px;
-  transform: translateX(-50%);
-  transition: width 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  transform: translateX(-50%) scaleX(0);
+  transition: transform var(--enter);
   opacity: 0.72;
 }
 
@@ -175,11 +182,11 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
 }
 
 .nav-link-item:hover .nav-link-text::after {
-  width: 100%;
+  transform: translateX(-50%) scaleX(1);
 }
 
 .nav-link-item.is-active .nav-link-text::after {
-  width: 100%;
+  transform: translateX(-50%) scaleX(1);
   opacity: 1;
 }
 
@@ -243,7 +250,6 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
   position: relative;
   z-index: 2;
   white-space: pre;
-  transition: opacity 180ms ease, filter 180ms ease, transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), letter-spacing 220ms ease;
   opacity: calc(1 - var(--fracture-progress) * 0.26);
   filter: blur(calc(var(--fracture-progress) * 0.22px));
   transform: translate3d(0, calc(var(--fracture-progress) * -0.7px), 0) scale(calc(1 + var(--fracture-progress) * 0.012));
@@ -277,7 +283,6 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
     )
     rotate(calc(var(--fracture-progress) * var(--fragment-rot) * 1deg))
     scale(calc(1 + var(--fracture-progress) * (var(--fragment-scale) - 1)));
-  will-change: transform, opacity, filter, clip-path;
 }
 
 .header-slice-text.is-fracturing {
@@ -288,12 +293,16 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
   #main-header .hide-on-tiny {
     display: none !important;
   }
+  /* 此宽度的操作都在浮动菜单里，收起标题时让出整块阅读区域。 */
+  #main-header:has(.is-logo-hidden) { pointer-events: none; }
+  #main-header:has(.is-logo-hidden)::before { opacity: 0; }
+  #main-header #font-size-menu:not([inert]) { pointer-events: auto; }
 }
 
 /* 移动端滚动显隐：顶部常驻，下滑隐藏，上滑重现 */
 @media (max-width: 767px) {
   .header-logo {
-    transition: transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.3s ease;
+    transition: transform var(--enter), opacity var(--enter);
   }
 
   /* 标题和标语不再铺整块暖纸底，避免滚动后在白色页面上显成黄色贴纸。 */
@@ -302,22 +311,8 @@ const isCurrentPage = (path: string) => normalizePath(path) === currentPath;
     box-shadow: none;
   }
 
-  /* 改用顶部渐隐代替色块：标题区保持不透明，只在下方 32px 内化开，内容滑过时仍读得清。 */
-  #main-header.header-scrolled::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 -32px;
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(
-      to bottom,
-      var(--bg-color) calc(100% - 32px),
-      transparent 100%
-    );
-  }
-
   .header-logo.is-logo-hidden {
-    transform: translateX(-135%);
+    transform: translateY(-8px);
     opacity: 0;
     pointer-events: none;
   }

@@ -2,10 +2,12 @@
 import siteInfo from "@/data/site-info"
 const runtimeLabel = '已运行';
 const runtimeSuffix = '天';
+const start = Date.parse(siteInfo.createdAt);
+const initialDays = Number.isFinite(start) ? Math.max(1, Math.floor(Date.now() / 86400000) - Math.floor(start / 86400000) + 1) : 1;
 ---
 
-<p id="header-running-days" class="text-sm text-[var(--text-color)]/65 mt-1" data-running-since={siteInfo.createdAt} data-runtime-label={runtimeLabel} data-runtime-suffix={runtimeSuffix}>
-  {runtimeLabel} 1 {runtimeSuffix}
+<p id="header-running-days" class="tabular-nums text-sm text-[var(--text-color)]/65 mt-1" data-running-since={siteInfo.createdAt} data-runtime-label={runtimeLabel} data-runtime-suffix={runtimeSuffix}>
+  {runtimeLabel} {initialDays} {runtimeSuffix}
 </p>
 
 <script>
@@ -28,7 +30,8 @@ function updateHeaderRunningDays() {
   const nowUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const days = Math.max(1, Math.floor((nowUtc - startUtc) / msPerDay) + 1);
 
-  node.textContent = `${label} ${days} ${suffix}`;
+  const value = `${label} ${days} ${suffix}`;
+  if (node.textContent !== value) node.textContent = value;
 }
 
 document.addEventListener('DOMContentLoaded', updateHeaderRunningDays);

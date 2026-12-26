@@ -270,11 +270,11 @@ const archiveData = JSON.stringify({
       if (root.dataset.bound === 'true') return;
       root.dataset.bound = 'true';
 
-      const FLIP_DURATION = 600;
-      const FADE_DURATION = 150;
-      const STAGGER_STEP = 22;
-      const MOVE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
-      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const rhythm = getComputedStyle(root);
+      const FLIP_DURATION = parseFloat(rhythm.getPropertyValue('--motion-move'));
+      const FADE_DURATION = parseFloat(rhythm.getPropertyValue('--motion-exit'));
+      const MOVE_EASING = rhythm.getPropertyValue('--motion-ease').trim();
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
       const buttons = [...root.querySelectorAll<HTMLElement>('[data-filter-category]')];
       const rootChips = [...root.querySelectorAll<HTMLElement>('[data-root-category]')];
@@ -405,7 +405,7 @@ const archiveData = JSON.stringify({
         button.setAttribute('aria-pressed', active);
       }
 
-      function applyFilter(animate = true) {
+      function applyFilter(animate = true, switchView?: () => void) {
         const visible = new Set<HTMLElement>();
         for (const { post, categories, month, year } of rows) {
           if (!selectedCategories.size || categories.some(category => selectedCategories.has(category))) {
@@ -414,7 +414,7 @@ const archiveData = JSON.stringify({
         }
 
         // 先读当前动画中的位置，再统一更新布局。初始渲染和减少动效模式不做测量。
-        const motion = animate && !prefersReducedMotion;
+        const motion = animate && !reduced.matches;
         const before = new Map<HTMLElement, DOMRect>();
         const onScreen = (rect: DOMRect) => rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
         if (motion) {
@@ -423,6 +423,7 @@ const archiveData = JSON.stringify({
           }
         }
         clearMotions();
+        switchView?.();
         buttons.forEach(markChip);
         rootChips.forEach(markChip);
         for (const { section } of items) section.hidden = !visible.has(section);
@@ -440,6 +441,7 @@ const archiveData = JSON.stringify({
           const to = after.get(target);
           if (!(from && onScreen(from)) && !(to && onScreen(to))) continue;
           if (from && !to) {
+            // 固定在原处退场，不影响新列表的布局。
             const ghost = target.cloneNode(true) as HTMLElement;
             ghost.hidden = false;
             ghost.inert = true;
@@ -448,19 +450,24 @@ const archiveData = JSON.stringify({
               left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px',
             });
             document.body.append(ghost);
-            move(ghost, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-8px)' }], FADE_DURATION, 0, true);
+            move(ghost, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }], FADE_DURATION, 0, true);
           } else if (from && to) {
             const x = from.left - to.left, y = from.top - to.top;
             if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) continue;
+            // 相隔数屏的两行不应在筛选时横扫整个视口。
+            if (Math.abs(y) > innerHeight / 2) {
+              if (onScreen(to)) move(target, [{ opacity: 0 }, { opacity: 1 }], FADE_DURATION);
+              continue;
+            }
             move(target, [{ transform: 'translate(' + x + 'px,' + y + 'px)' }, { transform: 'none' }], FLIP_DURATION);
           } else {
-            move(target, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
-              FADE_DURATION + 90, Math.min(entering++, 7) * STAGGER_STEP);
+            move(target, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }],
+              FLIP_DURATION, Math.min(entering++, 3) * 12);
           }
         }
       }
 
-      const setSelectedCategories = (nextCategories: string[], animate = true, syncUrl = true) => {
+      const setSelectedCategories = (nextCategories: string[], animate: boolean, syncUrl: boolean, switchView: () => void) => {
         selectedCategories.clear();
         nextCategories.forEach((category) => {
           const normalized = String(category || '').trim().toLowerCase();
@@ -469,7 +476,7 @@ const archiveData = JSON.stringify({
           }
         });
 
-        applyFilter(animate);
+        applyFilter(animate, switchView);
         if (syncUrl) {
           syncUrlCategories();
         }
@@ -570,106 +577,17 @@ const archiveData = JSON.stringify({
         getLayerChips(currentSubLayer)?.querySelectorAll<HTMLElement>('[data-filter-category]').forEach(markChip);
       };
 
-      let activeViewSwitch: { from: HTMLElement; to: HTMLElement; anims: Animation[] } | null = null;
-
-      const resetViewInlineStyles = (view: HTMLElement) => {
-        view.style.pointerEvents = '';
-        view.style.position = '';
-        view.style.left = '';
-        view.style.right = '';
-        view.style.top = '';
-        view.style.visibility = '';
-      };
-
-      // 中断进行中的视图过渡，回到「新视图激活、旧视图隐藏」的确定态，避免动画叠加错乱
-      const cancelViewSwitch = () => {
-        const current = activeViewSwitch;
-        activeViewSwitch = null;
-        if (!current) return;
-
-        current.anims.forEach((animation) => animation.cancel());
-        current.from.dataset.viewState = 'inactive';
-        current.to.dataset.viewState = 'active';
-        resetViewInlineStyles(current.from);
-        resetViewInlineStyles(current.to);
-
-        if (viewContainer) {
-          viewContainer.style.height = '';
-          viewContainer.style.overflow = '';
-        }
-      };
-
-      const animateViewSwitch = (fromView: HTMLElement | null, toView: HTMLElement | null, direction = 'forward') => {
-        if (!fromView || !toView || fromView === toView) return;
-
-        if (prefersReducedMotion) {
-          cancelViewSwitch();
-          fromView.dataset.viewState = 'inactive';
-          toView.dataset.viewState = 'active';
-          return;
-        }
-
-        cancelViewSwitch();
-
-        // 预量目标视图高度（隐形渲染一帧，容器高度平滑过渡而不硬跳）
-        const fromHeight = fromView.offsetHeight;
-        toView.style.visibility = 'hidden';
-        toView.dataset.viewState = 'active';
-        const toHeight = toView.offsetHeight;
-        toView.dataset.viewState = 'inactive';
-        toView.style.visibility = '';
-
-        const slide = direction === 'forward' ? 16 : -16;
-        const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-
-        if (viewContainer) {
-          viewContainer.style.height = `${fromHeight}px`;
-          viewContainer.style.overflow = 'hidden';
-        }
-
-        // 两视图交叉过渡：旧视图侧移淡出，新视图自另一侧滑入（前进/返回方向相反）
-        fromView.style.pointerEvents = 'none';
-        toView.style.pointerEvents = 'none';
-        toView.style.position = 'absolute';
-        toView.style.left = '0';
-        toView.style.right = '0';
-        toView.style.top = '0';
-        toView.dataset.viewState = 'active';
-
-        const outAnim = fromView.animate(
-          [
-            { opacity: 1, transform: 'translateX(0)' },
-            { opacity: 0, transform: `translateX(${-slide}px)` },
-          ],
-          { duration: 220, easing: EASE, fill: 'both' },
-        );
-        const inAnim = toView.animate(
-          [
-            { opacity: 0, transform: `translateX(${slide}px)` },
-            { opacity: 1, transform: 'translateX(0)' },
-          ],
-          { duration: 320, easing: EASE, fill: 'both', delay: 30 },
-        );
-        const heightAnim = viewContainer
-          ? viewContainer.animate(
-              [
-                { height: `${fromHeight}px` },
-                { height: `${toHeight}px` },
-              ],
-              { duration: 380, easing: EASE, fill: 'both' },
-            )
-          : null;
-
-        activeViewSwitch = {
-          from: fromView,
-          to: toView,
-          anims: [outAnim, inAnim, ...(heightAnim ? [heightAnim] : [])],
-        };
-
-        const current = activeViewSwitch;
-        Promise.allSettled(current.anims.map(animation => animation.finished)).then(() => {
-          if (activeViewSwitch === current) cancelViewSwitch();
-        });
+      // 旧层脱离排版，新层立即接收输入。列表的 FLIP 测量包含侧栏高度变化。
+      const switchLayer = (next: HTMLElement | null, direction: number) => {
+        const previous = viewContainer?.querySelector<HTMLElement>('[data-view-state="active"]');
+        if (!previous || !next || previous === next) return;
+        const hadFocus = previous.contains(document.activeElement);
+        previous.inert = true;
+        previous.dataset.viewState = 'inactive';
+        next.inert = false;
+        next.dataset.viewState = 'active';
+        previous.style.setProperty('--slide', -direction * 10 + 'px');
+        if (hadFocus) next.querySelector('button')?.focus({ preventScroll: true });
       };
 
       const renderSubView = (layer: HTMLElement | null, path: string[]) => {
@@ -714,19 +632,12 @@ const archiveData = JSON.stringify({
           bufferSubLayer = fromLayer;
         }
 
-        setSelectedCategories(categories, animate, syncUrl);
+        setSelectedCategories(categories, animate, syncUrl, () =>
+          switchLayer(toLayer, direction === 'forward' ? 1 : -1));
         updateSubcategoryActiveStates();
-        if (animate) {
-          animateViewSwitch(fromLayer, toLayer, direction);
-        } else {
-          cancelViewSwitch();
-          fromLayer.dataset.viewState = 'inactive';
-          toLayer.dataset.viewState = 'active';
-        }
       };
 
       const showTopView = (categories: string[], animate = true, syncUrl = true) => {
-        const fromLayer = viewState === 'sub' ? currentSubLayer : null;
         viewState = 'top';
         activePath = [];
         if (viewTitle) {
@@ -734,16 +645,7 @@ const archiveData = JSON.stringify({
         }
         currentSubLayer = subView;
         bufferSubLayer = bufferLayer;
-        setSelectedCategories(categories, animate, syncUrl);
-        if (animate) {
-          animateViewSwitch(fromLayer, topView, 'backward');
-        } else {
-          cancelViewSwitch();
-          for (const layer of [subView, bufferLayer]) {
-            if (layer) layer.dataset.viewState = 'inactive';
-          }
-          if (topView) topView.dataset.viewState = 'active';
-        }
+        setSelectedCategories(categories, animate, syncUrl, () => switchLayer(topView, -1));
       };
 
       /** 退回上一层子视图：有上级则切到上级分类，否则回到顶层筛选 */
@@ -841,7 +743,7 @@ const archiveData = JSON.stringify({
       const setCollapsed = (section: HTMLElement, collapsed: boolean, animate: boolean) => {
         const toggle = section.querySelector('[data-archive-year-toggle], [data-archive-month-toggle]')!;
         const content = section.querySelector<HTMLElement>('.archive-fold')!;
-        content.classList.toggle('archive-fold--animated', animate && !prefersReducedMotion);
+        content.classList.toggle('archive-fold--animated', animate && !reduced.matches);
         content.inert = collapsed;
         section.dataset.collapsed = String(collapsed);
         toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -877,7 +779,21 @@ const archiveData = JSON.stringify({
       // 全局展开/收起
       toggleAllBtn.addEventListener('click', () => {
         const collapse = !anyCollapsed();
-        for (const section of sections) setCollapsed(section, collapse, true);
+        // 批量折叠只做一次排版，年标题从各自屏幕位置归位。
+        const starts = reduced.matches ? [] : years.map(year => {
+          const header = year.querySelector<HTMLElement>('[data-archive-year-toggle]')!;
+          return { header, top: header.getBoundingClientRect().top };
+        });
+        clearMotions();
+        for (const section of sections) setCollapsed(section, collapse, false);
+        const ends = starts.map(({ header }) => header.getBoundingClientRect().top);
+        starts.forEach(({ header, top }, index) => {
+          const end = ends[index];
+          if (end < 0 || end > innerHeight || end === top) return;
+          const offset = Math.min(32, Math.max(-32, top - end));
+          move(header, [{ opacity: .4, transform: 'translateY(' + offset + 'px)' },
+            { opacity: 1, transform: 'none' }], FLIP_DURATION);
+        });
         saveFoldState();
         updateToggleAllLabel();
       });
@@ -891,11 +807,12 @@ const archiveData = JSON.stringify({
         restoreFromUrl();
       };
 
+      reduced.addEventListener('change', clearMotions);
       window.addEventListener('popstate', handlePopState);
       archiveCleanups.set(root, () => {
         window.removeEventListener('popstate', handlePopState);
         clearMotions();
-        cancelViewSwitch();
+        reduced.removeEventListener('change', clearMotions);
         delete root.dataset.bound;
       });
     });
@@ -926,10 +843,10 @@ const archiveData = JSON.stringify({
     padding: 0.42rem 0.6rem;
     text-align: left;
     transition:
-      background-color 0.3s ease,
-      color 0.3s ease,
-      border-color 0.3s ease,
-      transform 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+      background-color var(--feedback),
+      color var(--feedback),
+      border-color var(--feedback),
+      transform var(--enter);
     cursor: pointer;
     font-size: 0.85rem;
     font-weight: 500;
@@ -947,7 +864,7 @@ const archiveData = JSON.stringify({
     background: var(--link-color);
     opacity: 0;
     transform: translateY(-50%) scaleY(0.2);
-    transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.3s ease;
+    transition: transform var(--enter), opacity var(--enter);
   }
 
   .archive-explorer__chip:hover {
@@ -1004,22 +921,22 @@ const archiveData = JSON.stringify({
   .archive-explorer__view-container {
     position: relative;
     min-height: 3rem;
+    overflow: clip;
+    overflow-clip-margin: 4px;
   }
 
+  .archive-explorer__top-view { --slide: -10px; }
   .archive-explorer__view {
-    transition: opacity 300ms ease, transform 300ms ease;
+    transition: opacity var(--enter), transform var(--enter), visibility 0s;
   }
-
   .archive-explorer__view[data-view-state='inactive'] {
-    display: none;
+    position: absolute;
+    inset: 0 0 auto;
+    pointer-events: none;
+    visibility: hidden;
     opacity: 0;
-    transform: translateY(-8px);
-  }
-
-  .archive-explorer__view[data-view-state='active'] {
-    display: block;
-    opacity: 1;
-    transform: translateY(0);
+    transform: translateX(var(--slide, 10px));
+    transition: opacity var(--exit), transform var(--exit), visibility 0s var(--motion-exit);
   }
 
   .archive-explorer__back-btn {
@@ -1052,18 +969,18 @@ const archiveData = JSON.stringify({
     padding: 0.1rem 0.5rem;
     font-size: 0.72rem;
     font-weight: 600;
-    transition: color 0.2s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease;
+    transition: color var(--feedback), transform var(--enter), background-color var(--feedback);
   }
 
   .archive-explorer__post-title {
     position: relative;
-    transition: color 0.2s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: color var(--feedback), transform var(--enter);
   }
 
   .archive-explorer__post-summary-wrap {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: grid-template-rows var(--enter);
   }
 
   .archive-explorer__post-summary {
@@ -1074,7 +991,7 @@ const archiveData = JSON.stringify({
     min-height: 0;
     opacity: 0;
     transform: translateY(-6px);
-    transition: opacity 0.26s ease, transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: opacity var(--enter), transform var(--enter);
   }
 
   .archive-explorer__post:hover .archive-explorer__post-summary-wrap,
@@ -1106,7 +1023,7 @@ const archiveData = JSON.stringify({
     max-width: min(28rem, 80vw);
     box-shadow: 0 8px 18px color-mix(in srgb, var(--shadow-color) 60%, transparent);
     z-index: 20;
-    transition: opacity 0.18s ease, transform 0.18s ease;
+    transition: opacity var(--enter), transform var(--enter);
   }
 
   .archive-explorer__post-title:hover::after,
@@ -1126,7 +1043,7 @@ const archiveData = JSON.stringify({
 
   .archive-explorer__post {
     position: relative;
-    transition: background-color 0.25s ease, color 0.25s ease;
+    transition: background-color var(--feedback), color var(--feedback);
   }
 
   /* 悬停点缀：左侧主题色竖条从中间生长（与侧边栏活动指示条同语言） */
@@ -1142,7 +1059,7 @@ const archiveData = JSON.stringify({
     pointer-events: none;
     opacity: 0;
     transform: translateY(-50%) scaleY(0.2);
-    transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+    transition: transform var(--enter), opacity var(--enter);
   }
 
   .archive-explorer__post:hover::before,
@@ -1214,7 +1131,7 @@ const archiveData = JSON.stringify({
     flex: 1;
     height: 1px;
     background: color-mix(in srgb, var(--border-color) 88%, transparent);
-    transition: background 0.25s ease;
+    transition: background-color var(--feedback);
   }
 
   .archive-explorer__month-header:hover::after {
@@ -1227,7 +1144,7 @@ const archiveData = JSON.stringify({
 
   .archive-explorer__fold-icon {
     display: inline-block;
-    transition: transform 0.22s ease;
+    transition: transform var(--enter);
     font-size: 0.8em;
     color: var(--text-color);
     opacity: 0.55;
@@ -1254,7 +1171,7 @@ const archiveData = JSON.stringify({
   }
 
   .archive-fold--animated {
-    transition: grid-template-rows 240ms ease, opacity 180ms ease;
+    transition: grid-template-rows var(--enter), opacity var(--feedback);
   }
 
   .archive-fold[inert] {
@@ -1277,7 +1194,7 @@ const archiveData = JSON.stringify({
     font-size: 0.8rem;
     font-weight: 650;
     cursor: pointer;
-    transition: border-color 0.3s ease, background-color 0.3s ease, color 0.3s ease, transform 0.3s ease;
+    transition: border-color var(--feedback), background-color var(--feedback), color var(--feedback), transform var(--enter);
   }
 
   .archive-explorer__toggle-all:hover {

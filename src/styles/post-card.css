@@ -26,10 +26,6 @@
 .post-card__surface[data-route-deferred] {
   contain-intrinsic-block-size: auto 410px;
 }
-/* 入场结束后移除滤镜，避免悬停时整张卡片继续经过滤镜合成。 */
-.post-card[data-card-reveal].post-card-reveal.is-visible {
-  filter: none;
-}
 /* 桌面端恢复旧版「header 容器比卡片宽」的比例，给顶栏左右元素留出避让空间 */
 @media (min-width: 768px) {
   .post-card {
@@ -284,7 +280,7 @@
 @media (hover: hover) and (pointer: fine) {
   /* 卡片链接固定在原位，只有表面和阴影上浮，避免边缘反复触发 hover。 */
   .post-card {
-    --post-card-hover-motion: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    --post-card-hover-motion: var(--enter);
   }
   .post-card::after {
     content: '';

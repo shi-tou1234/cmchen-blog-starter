@@ -1,4 +1,5 @@
 ---
+import ReadingRing from '@components/control/ReadingRing.astro';
 import Layout from '@layouts/Layout.astro';
 import Header from '@components/Header.astro';
 import Footer from '@components/Footer.astro';
@@ -43,7 +44,7 @@ const navItems = [
     <div>
       <Header navItems={navItems} />
     </div>
-    <main id="main-content" class="relative z-10 flex-grow transition-fade pt-[var(--header-height)] md:pt-[var(--header-height-lg)]">
+    <main id="main-content" class="relative z-10 flex-grow pt-[var(--header-height)] md:pt-[var(--header-height-lg)]">
       <slot />
     </main>
 
@@ -119,11 +120,8 @@ const navItems = [
     <Footer />
     <Search />
 
-    <button id="backtop-global" title="回到顶部" class="fixed bottom-[8vh] right-6 w-10 h-10 rounded-full bg-[--bg-color] cursor-pointer items-center justify-center z-[var(--z-backtop)] transition-all duration-300 opacity-90 border-0 hover:scale-110 press-feedback hover:shadow-[0_4px_15px_color-mix(in_srgb,var(--link-color)_35%,transparent)]" style="display:none">
-      <svg class="absolute top-0 left-0 w-full h-full -rotate-90" viewBox="0 0 48 48">
-        <circle id="circle-global" cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2"></circle>
-        <circle id="progress-circle-global" cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="0 125.6" stroke-linecap="round"></circle>
-      </svg>
+    <button id="backtop-global" title="回到顶部" class="fixed bottom-[8vh] right-6 w-10 h-10 rounded-full bg-[--bg-color] cursor-pointer items-center justify-center z-[var(--z-backtop)] flex border-0 press-feedback hover:shadow-[0_4px_15px_color-mix(in_srgb,var(--link-color)_35%,transparent)]" aria-hidden="true" tabindex="-1">
+      <ReadingRing />
       <svg class="relative z-10 w-4 h-4 text-[var(--text-color)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
     </button>
   </div>
@@ -163,7 +161,6 @@ const navItems = [
       hiddenClass: 'hidden',
       scrollLockKey: name,
       initialFocus: () => byId(prefix + '-close-btn'),
-      exitDelay: name === 'update' ? 260 : 160,
       onClose: markSeen,
     });
     modal.dataset.bound = '1';
@@ -194,12 +191,12 @@ const navItems = [
 <style is:global>
 :is(#blog-guide-mask, #blog-update-mask) {
   opacity: 0;
-  transition: opacity 220ms ease;
+  transition: opacity var(--panel-motion);
 }
 .blog-guide-panel, .blog-update-panel {
   opacity: 0;
-  transform: translateY(16px) scale(.97);
-  transition: opacity 260ms cubic-bezier(.2,.8,.2,1), transform 260ms cubic-bezier(.2,.8,.2,1);
+  transform: translateY(8px) scale(.985);
+  transition: opacity var(--panel-motion), transform var(--panel-motion);
 }
 .is-open > :is(#blog-guide-mask, #blog-update-mask),
 .is-open :is(.blog-guide-panel, .blog-update-panel) {
@@ -252,7 +249,7 @@ const navItems = [
   text-decoration: none;
   color: var(--text-color);
   opacity: 0.5;
-  transition: opacity 120ms ease, transform 120ms ease, background-color 120ms ease;
+  transition: opacity var(--enter), transform var(--enter), background-color var(--feedback);
   -webkit-tap-highlight-color: transparent;
   border-radius: 0.5rem;
   flex-shrink: 0;
@@ -266,7 +263,7 @@ const navItems = [
 
 .mobile-bottom-nav__link:active {
   transform: scale(0.98);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-press);
 }
 
 .mobile-bottom-nav__icon {
@@ -304,6 +301,15 @@ html.post-reading-fullscreen .mobile-bottom-nav {
 
 #backtop-global {
   box-shadow: 0 2px 10px var(--shadow-color);
+  opacity: .9;
+  transition: opacity var(--enter), translate var(--enter), box-shadow var(--feedback), scale var(--feedback);
+}
+
+#backtop-global[aria-hidden="true"] {
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 6px;
+  transition-duration: var(--motion-exit);
 }
 
 /* 移动端由收拢式浮动按钮（MobileFab）提供回顶，避免重复显示 */
@@ -313,11 +319,4 @@ html.post-reading-fullscreen .mobile-bottom-nav {
   }
 }
 
-#progress-circle-global {
-  stroke: var(--text-color);
-}
-
-#circle-global {
-  stroke: var(--border-color);
-}
 </style>

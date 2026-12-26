@@ -84,7 +84,7 @@ export function scrollToTocHeading(id: string): void {
   const target = document.getElementById(id);
   if (!(target instanceof HTMLElement)) return;
 
-  // 标题未入场时带有 translate 和 scale，按布局位置计算最终落点。
+  // 按布局位置计算落点，不受切页时临时变换的影响。
   let top = target.offsetTop - getTocScrollOffset();
   for (let parent = target.offsetParent; parent instanceof HTMLElement; parent = parent.offsetParent) {
     top += parent.offsetTop + parent.clientTop;

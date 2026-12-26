@@ -221,13 +221,16 @@ import { externalUrlsConfig } from "../../config";
     justify-content: center;
     padding-top: 3rem;
     background: var(--bg-color);
-    transition: opacity 0.3s ease;
+    transition: opacity var(--enter);
   }
 
   .giscus-status.is-loaded {
     opacity: 0;
     pointer-events: none;
   }
+
+  .giscus-status.is-loaded .giscus-status__spinner { animation: none; }
+  .giscus-status__error, .giscus-status__loading { animation: content-in var(--feedback); }
 
   .giscus-status__loading {
     display: flex;
@@ -277,7 +280,7 @@ import { externalUrlsConfig } from "../../config";
     font-size: 0.82rem;
     font-weight: 600;
     cursor: pointer;
-    transition: border-color 0.2s ease, color 0.2s ease;
+    transition: border-color var(--feedback), color var(--feedback);
   }
 
   .giscus-status__retry:hover {
