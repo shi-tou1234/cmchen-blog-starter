@@ -120,7 +120,7 @@ src/
 
 ## 切页与滚动维护
 
-- 正文随页面一次呈现。[reveal.ts](src/utils/reveal.ts) 仅为从视口下缘进入的 `data-card-reveal` 卡片播放一次淡入。引用字体在 [variables.css](src/styles/variables.css) 的 `--font-quote` 中配置，优先使用本机的霞鹜字体，再回退到系统楷体。
+- 正文段落与卡片由 [reveal.ts](src/utils/reveal.ts) 统一驱动入场，`data-card-reveal` 元素进入视口时淡入，正文标题定位仍按入场前的布局位置计算。引用字体在 [variables.css](src/styles/variables.css) 的 `--font-quote` 中配置，优先使用本机的霞鹜字体，再回退到系统楷体。
 - [动效时长和曲线](src/styles/motion.css)由前台和后台共用。按钮按下 80ms，常规反馈 120ms，面板进入 180ms、退出 140ms，列表移位 240ms。拖动和[阅读进度环](src/components/control/ReadingRing.astro)直接跟随输入。新增脚本动画时也要检查系统的“减少动态效果”设置。
 - [Markdown 信息卡](src/utils/markdown-cards.ts)在距离视口 800px 内请求元数据。同页相同地址共用一次请求，超时或离开页面时取消。禁用脚本时仍可打开原始链接。修改卡片插件后可运行 `pnpm test:cards`，若本地预览仍使用旧的文章缓存，运行 `pnpm exec astro sync --force` 再构建。
 - [切页排版](src/utils/navigation-preload.ts)在过渡结束后从页尾逐帧恢复屏外内容，文章每帧 2 块，其他页面每帧 4 块。历史前进或后退、带锚点的导航及减弱动效模式跳过延迟排版。点击目录、页内链接或归档筛选时立即恢复剩余内容。

@@ -49,9 +49,25 @@
   contain-intrinsic-block-size: auto 120px;
 }
 
-/* 仅刚进入视口的卡片需要入场，未初始化或快速跳转时默认可读。 */
-[data-card-reveal].is-entering {
-  animation: surface-in var(--move);
+/* ===== 卡片/区块入场动画：IntersectionObserver 驱动（初始化见 utils/reveal.ts），全站统一入场机制 ===== */
+[data-card-reveal].post-card-reveal {
+  opacity: 0;
+  transform: translate3d(0, 24px, 0) scale(0.985);
+  filter: blur(5px) saturate(0.94);
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.52s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease, background-color 0.3s ease, opacity 0.45s ease, filter 0.5s ease;
+}
+
+[data-card-reveal].post-card-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0) saturate(1);
+  transition-delay: var(--card-reveal-delay, 0ms);
+}
+
+/* 正文入场完成后恢复普通排版，长文不再为每个段落保留零值滤镜和变换。 */
+.markdown-content > [data-card-reveal].post-card-reveal.is-visible {
+  filter: none;
+  transform: none;
 }
 
 html[data-astro-transition]::view-transition-group(root),
