@@ -10,6 +10,15 @@ import { baseUrl } from './url-utils';
 const historyKey = 'cmchen_search_history_v1';
 const suggestions = ['AI 工具', '学习笔记', '归档', '博客指南', '生活记录'];
 const resultLimit = 12;
+const retryButton = '<button type="button" class="search-suggestion-chip h-12" data-search-retry>重试</button>';
+
+// Pagefind 1.4 会缓存加载失败的分片。仅丢弃当前失败的实例，下次查询再按需初始化。
+function discardFailedIndex() {
+  if (!window.pagefind) return;
+  void window.pagefind.destroy();
+  window.pagefind = undefined;
+  window.__pagefindReadyPromise = null;
+}
 
 function escapeHtml(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -68,9 +77,11 @@ function mountSearch() {
   const viewport = window.visualViewport;
   let requestId = 0;
   let timer: number | undefined;
+  let submittedQuery = '';
 
   const cancelSearch = () => {
     requestId += 1;
+    submittedQuery = '';
     window.clearTimeout(timer);
     results.removeAttribute('aria-busy');
     results.inert = false;
@@ -118,7 +129,6 @@ function mountSearch() {
     onOpen: () => {
       syncViewport();
       setFabHidden(true);
-      void window.__loadPagefindNow?.();
       void search();
     },
     onClose: () => {
@@ -152,22 +162,33 @@ function mountSearch() {
       return;
     }
 
+    submittedQuery = query;
     results.setAttribute('aria-busy', 'true');
     // 快速命中不闪过中间页，等待期间旧结果不可误点。
     results.inert = true;
-    timer = window.setTimeout(() => showStatus(t.search.searching), 160);
+    timer = window.setTimeout(() => {
+      showStatus(t.search.searching);
+      // 1.4 的初始化请求失败后可能一直等待。允许慢请求继续完成，用户也可以主动刷新。
+      timer = window.setTimeout(() => {
+        if (!isCurrent()) return;
+        showStatus('加载时间较长，可以继续等待或刷新页面',
+          '<button type="button" class="search-suggestion-chip mt-3 h-12" data-search-reload>刷新并重试</button>');
+        results.inert = false;
+      }, 5000);
+    }, 160);
     try {
       const ready = await window.__loadPagefindNow?.();
       if (!isCurrent()) return;
       if (!ready || !window.pagefind) throw new Error('Pagefind index is unavailable');
 
-      const { results: matches } = await window.pagefind.search(query, filter ? { filters: { category: filter } } : undefined);
+      const options = filter ? { filters: { category: filter } } : undefined;
+      let { results: matches } = await window.pagefind.search(query, options);
       if (!isCurrent()) return;
       if (!matches.length) {
-        const retry = filter ? '<button type="button" class="search-suggestion-chip" data-search-reset-category>搜索全站</button>' : '';
-        showStatus(filter ? `「${filter}」中没有找到“${query}”` : `没有找到“${query}”`, `
-          <p class="mt-1 text-sm">换个关键词试试，或减少一些字词</p>
-          <div class="mt-4 flex flex-wrap justify-center gap-2">${retry}
+        const reset = filter ? '<button type="button" class="search-suggestion-chip" data-search-reset-category>搜索全站</button>' : '';
+        showStatus(filter ? `「${filter}」中暂未找到“${query}”` : `暂未找到“${query}”`, `
+          <p class="mt-1 text-sm">换个关键词，或检查网络后重试</p>
+          <div class="mt-4 flex flex-wrap justify-center gap-2">${retryButton}${reset}
             <a href="${baseUrl('/archives/')}" class="search-suggestion-chip no-underline">浏览全部归档</a>
           </div>`);
         return;
@@ -220,14 +241,42 @@ function mountSearch() {
       };
 
       more.onclick = async () => {
-        if (!isCurrent() || more.getAttribute('aria-disabled') === 'true') return;
+        if (!isCurrent() || more.matches('[aria-disabled="true"], [data-search-reload]')) return;
         more.setAttribute('aria-disabled', 'true');
         more.textContent = '加载中…';
         try {
+          // 旧的 data() 仍绑定失败的索引。重试时只取新一页，保留已显示的文章。
+          if (!window.__pagefindReadyPromise) {
+            // 重新初始化也可能卡住。复用分页按钮，保留现有结果和键盘焦点。
+            timer = window.setTimeout(() => {
+              if (!isCurrent()) return;
+              more.removeAttribute('aria-disabled');
+              more.dataset.searchReload = '';
+              more.textContent = '加载时间较长，刷新并重试';
+              feedback.textContent = more.textContent;
+            }, 5000);
+            const ready = await window.__loadPagefindNow?.();
+            if (!isCurrent()) return;
+            if (!ready || !window.pagefind) throw new Error('Pagefind index is unavailable');
+            const fresh = await window.pagefind.search(query, options);
+            if (!isCurrent()) return;
+            // 重试期间站点可能重新发布，已有结果的顺序变化时从头展示。
+            if (fresh.results.length <= shown || matches.slice(0, shown).some((match, i) => match.id !== fresh.results[i]?.id)) {
+              input.focus({ preventScroll: true });
+              void search();
+              return;
+            }
+            matches = fresh.results;
+          }
           await appendPage();
         } catch {
+          if (!isCurrent()) return;
+          discardFailedIndex();
           more.textContent = '加载失败，点击重试';
+          feedback.textContent = more.textContent;
         } finally {
+          if (isCurrent()) window.clearTimeout(timer);
+          more.removeAttribute('data-search-reload');
           more.removeAttribute('aria-disabled');
         }
       };
@@ -239,8 +288,10 @@ function mountSearch() {
       }
     } catch (error) {
       if (!isCurrent()) return;
+      submittedQuery = '';
+      discardFailedIndex();
       console.warn('Search failed:', error);
-      showStatus(t.search.error, '<button type="button" class="search-suggestion-chip mt-3" data-search-retry>重试</button>');
+      showStatus(t.search.error, `<div class="mt-3">${retryButton}</div>`);
     } finally {
       if (isCurrent()) {
         window.clearTimeout(timer);
@@ -260,7 +311,12 @@ function mountSearch() {
     timer = window.setTimeout(() => void search(), 150);
   };
 
-  trigger.addEventListener('click', () => controller.open(trigger), { signal });
+  const openSearch = (from = trigger) => {
+    // 用户打开搜索时就开始加载索引，与弹窗布局和同步聚焦并行。
+    void window.__loadPagefindNow?.();
+    controller.open(from);
+  };
+  trigger.addEventListener('click', () => openSearch(), { signal });
   modal.querySelector('#close-search')?.addEventListener('click', () => controller.close(), { signal });
   modal.addEventListener('click', (event) => {
     if (panel && !event.composedPath().includes(panel)) controller.close();
@@ -274,6 +330,8 @@ function mountSearch() {
   input.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
     event.preventDefault();
+    // 输入防抖已发起同一次查询，回车不重复检索，也不折叠已展开的分页。
+    if (submittedQuery && input.value.trim() === submittedQuery) return;
     void search();
   }, { signal });
   category?.addEventListener('change', () => void search(), { signal });
@@ -303,7 +361,13 @@ function mountSearch() {
       category.value = '';
       input.focus();
       void search();
+    } else if (event.target.closest('[data-search-reload]')) {
+      // 查询词和分类已写入 URL。刷新可终止旧索引内部的等待并还原搜索。
+      window.location.reload();
     } else if (event.target.closest('[data-search-retry]')) {
+      // 分块下载失败也可能返回空列表，显式重试时跳过失效的缓存。
+      discardFailedIndex();
+      if (event.detail === 0) input.focus({ preventScroll: true });
       void search();
     }
   }, { signal });
@@ -318,10 +382,10 @@ function mountSearch() {
     const shortcut = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k';
     if (!slash && !shortcut) return;
     event.preventDefault();
-    controller.open(target ?? trigger);
+    openSearch(target ?? trigger);
   }, { signal });
 
-  window.__openSearchModal = (from = trigger) => controller.open(from);
+  window.__openSearchModal = openSearch;
   document.addEventListener('astro:before-swap', () => {
     lifetime.abort();
     cancelSearch();
@@ -338,7 +402,7 @@ function mountSearch() {
       category.value = params.get('search-category') ?? '';
       if (category.selectedIndex < 0) category.value = '';
     }
-    controller.open(trigger);
+    openSearch();
   }
 }
 
